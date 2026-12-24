@@ -92,6 +92,8 @@ await pulsa('#dale');
 await espera(() => document.querySelector('#dale').dataset.parado === 'true');
 const parado = await hora(); await p.waitForTimeout(1500); assert.ok(Math.abs(await hora() - parado) < .3);
 bien('la pausa para');
+adb('shell', 'input keyevent BACK');   // primero cierra el menú; después, el vídeo
+await espera(() => document.querySelector('#menu').hidden && !document.querySelector('#cine').hidden);
 adb('shell', 'input keyevent BACK');
 await hay('#seguir .casilla');
 bien('atrás vuelve al inicio, con el vídeo en Seguir viendo');
