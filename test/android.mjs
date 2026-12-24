@@ -84,7 +84,7 @@ assert.equal(await p.evaluate(() => fetch('https://github.com/').then(r => r.sta
 const casilla = t => p.evaluate(t => [...document.querySelectorAll('#biblioteca .dale')].find(b => b.innerText.includes(t)).click(), t);
 const hora = () => p.evaluate(() => Number(document.querySelector('#barra').value)), hasta = t => espera(t => Number(document.querySelector('#barra').value) >= t, t);
 const mover = t => p.evaluate(t => { const b = document.querySelector('#barra'); b.value = t; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); }, t);
-const va = async (t, [r, g, b], que) => { let c; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } assert.fail(`${que}: se ve ${c}`); };
+const va = async (t, [r, g, b], que) => { let c; const visto = []; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); visto.push(`${(await hora()).toFixed(1)}s ${c}`); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } console.log(adb('logcat', '-d', '-t', '400').split('\n').filter(l => /codec|exoplayer|AtomicPlayer|Surface|c2\.|goldfish/i.test(l)).slice(-60).join('\n')); assert.fail(`${que}: ${visto.join(' | ')}`); };
 await casilla('La Serie');
 await dice('#serie h3', 'La Serie');
 despejar();
@@ -109,6 +109,7 @@ bien('cambia de audio y de subtítulos');
 await mover(45);
 await hasta(45.5);
 await va(45, [0, 0, 1], 'salta a otro sitio y la imagen es la de ese segundo');
+for (const [t, c] of [[5, [1, 0, 0]], [25, [0, 1, 0]], [45, [0, 0, 1]], [5, [1, 0, 0]], [45, [0, 0, 1]]]) { await mover(t); await va(t, c, 'y otra vez, al ' + t); }
 await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 5; b.dispatchEvent(new Event('input')); });
 await espera(() => { const i = document.querySelector('#punta img'); return !i.hidden && i.complete && i.naturalWidth > 0; });
 const previa = await p.evaluate(() => { const c = document.createElement('canvas'), x = c.getContext('2d'); x.drawImage(document.querySelector('#punta img'), 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); });
