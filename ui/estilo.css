@@ -65,9 +65,6 @@ p { margin: 0 0 14px; }
 .lista p { margin: 0; overflow-wrap: anywhere; }
 .lista .accion { flex: none; margin: 0; }
 .lista h3 { font-size: 15px; }
-.lista .falta { border-style: dashed; }
-#atomic .lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); max-width: calc(var(--c) * 9); padding: 0 1px 1px 0; }
-#atomic li { margin: 0 -1px -1px 0; }
 #carpetas .grupo { margin-top: 16px; width: fit-content; }
 #permiso p { margin: 8px 0 16px; }
 

@@ -1,5 +1,5 @@
 import { agrupar, capitulo, esAudio, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
-import { ORIGEN, ORIGENES, type AppAtomic, type AppId, type EnLog, type Origen, type Video } from '../logica/tipos';
+import { ORIGEN, ORIGENES, type EnLog, type Origen, type Video } from '../logica/tipos';
 import { $, avisar, boton, crear, opciones } from './dom';
 import { aMedias, apuntarLeida, leida, olvidar, recuerdo } from './memoria';
 import { NOVEDADES } from './novedades';
@@ -7,7 +7,7 @@ import { movil, puente, type Novedad } from './puente';
 import { anadirSub, atras as atrasEnCine, decir, resumenLog, ver, viendo } from './reproductor';
 
 const DE_UNA = 60;
-let videos: Video[] = [], log: EnLog[] = [], apps: AppAtomic[] = [];
+let videos: Video[] = [], log: EnLog[] = [];
 let filtro: Origen | 'todo' | 'audios' = 'todo', enseno = DE_UNA, serie = '';
 const peso = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 const fallar = (e: Error) => { if (viendo()) decir(e.message, true); else { avisar(e.message); $('aviso').scrollIntoView({ block: 'nearest' }); } };
@@ -116,27 +116,8 @@ function pintar() {
 }
 
 // ---- las otras apps ----
-const APPS: Record<AppId, { nombre: string; hace: string; movil?: string; web?: string }> = {
-  download: { nombre: 'Download', hace: 'Pegas un enlace arriba y lo baja. Lo bajado sale aquí solo.', web: 'atomic-download' },
-  sub: { nombre: 'Sub', hace: 'Le pone subtítulos a lo que estés viendo, y aparecen aquí en cuanto acaba.', movil: 'Solo existe para ordenador. Los subtítulos que haga se cargan en Subs.', web: 'atomic-sub' },
-  convert: { nombre: 'Convert', hace: 'Cambia de formato el vídeo o saca solo el audio.', web: 'atomic-convert' },
-  send: { nombre: 'Send', hace: 'Manda el vídeo a otro aparato por la wifi.' },
-  elo: { nombre: 'Elo', hace: 'Tus partidas grabadas, con el campeón, el resultado y tus fallos marcados en la barra.', movil: 'Solo existe para ordenador.', web: 'atomic-elo' },
-  log: { nombre: 'Log', hace: 'Dice si ya la tienes apuntada y, al acabar, te lleva a apuntarla.', movil: 'Al acabar un vídeo te lleva a apuntarlo.', web: 'atomic-log' },
-  french: { nombre: 'French', hace: 'Para practicar, pon dos subtítulos a la vez: francés y español.', web: 'atomic-french-descargas' },
-};
-function pintarApps() {
-  $('atomic').lastElementChild!.replaceChildren(...apps.map(({ id, esta }) => {
-    const li = crear('li', esta ? '' : 'falta'), a = APPS[id], d = crear('div'), solo = movil && (id === 'sub' || id === 'elo');
-    d.append(crear('h3', '', a.nombre), crear('p', '', movil && a.movil || a.hace));
-    li.append(d);
-    if (esta || (id === 'send' && !movil)) li.append(boton('Abrir', () => void puente.pasar(id, null, '').then(t => { if (t) avisar(t); void mirarApps(); }, fallar)));
-    else if (a.web && !solo) { const e = crear('a', 'boton accion', 'Conseguir'); e.href = `https://github.com/bc-builds/${a.web}/releases/latest`; e.target = '_blank'; e.setAttribute('aria-label', 'Conseguir Atomic ' + a.nombre); li.append(e); }
-    return li;
-  }));
-  $('enlace').hidden = !apps.some(a => a.id === 'download' && a.esta);
-}
-const mirarApps = async () => { apps = await puente.apps(); pintarApps(); };
+/** Pegar un enlace solo sale si está Atomic Download, que es quien lo baja */
+const mirarApps = async () => { $('enlace').hidden = !(await puente.apps()).some(a => a.id === 'download' && a.esta); };
 
 $('enlace').onsubmit = e => {
   e.preventDefault();
