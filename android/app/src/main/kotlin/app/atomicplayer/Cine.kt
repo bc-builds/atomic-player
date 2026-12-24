@@ -27,9 +27,18 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Lo de siempre, con las voces claras y el modo noche por el camino */
+@OptIn(UnstableApi::class)
+private class Piezas(ctx: Context, private val sonidos: Sonido) : NextRenderersFactory(ctx) {
+    override fun buildAudioSink(ctx: Context, decimales: Boolean, velocidadSuya: Boolean): AudioSink =
+        DefaultAudioSink.Builder(ctx).setEnableFloatOutput(decimales).setEnableAudioOutputPlaybackParameters(velocidadSuya).setAudioProcessors(arrayOf(sonidos)).build()
+}
 
 /** La imagen, por detrás de la página. Lo que pasa se lo cuenta a CineMovil (ui/cine.ts) */
 @OptIn(UnstableApi::class)
@@ -38,10 +47,11 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
     /** Encoge la imagen para que quepa entera sin deformarse */
     val vista = object : FrameLayout(ctx) {
         override fun onMeasure(w: Int, h: Int) {
-            val a = MeasureSpec.getSize(w)
-            val b = MeasureSpec.getSize(h)
+            val a = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+            val b = MeasureSpec.getSize(h) - paddingTop - paddingBottom
             val p = superficie.layoutParams
-            if (forma > 0 && a > 0 && b > 0) if (a / forma <= b) { p.width = a; p.height = (a / forma).toInt() } else { p.width = (b * forma).toInt(); p.height = b }
+            // llenando se sale por dos lados; si no, cabe entera
+            if (forma > 0 && a > 0 && b > 0) if ((a / forma <= b) != llena) { p.width = a; p.height = (a / forma).toInt() } else { p.width = (b * forma).toInt(); p.height = b }
             super.onMeasure(w, h)
         }
     }.apply {
@@ -50,8 +60,10 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
         visibility = View.INVISIBLE
     }
     private var forma = 0f
+    private var llena = false
+    private val sonidos = Sonido()
     var tamano = VideoSize.UNKNOWN; private set
-    private val p = ExoPlayer.Builder(ctx, NextRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
+    private val p = ExoPlayer.Builder(ctx, Piezas(ctx, sonidos).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
     /** Para los cascos, el reloj y los botones de la ventana pequeña */
@@ -105,6 +117,10 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
             "play" -> { if (p.playbackState == Player.STATE_ENDED) p.seekTo(0); p.play() }
             "pausa" -> p.pause()
             "ir" -> { p.seekTo((d.getDouble("t") * 1000).toLong()); contar() }
+            "sonido" -> sonidos.modo = d.optString("m")
+            "llenar" -> { llena = d.getBoolean("si"); vista.requestLayout() }
+            // la lista de frases ocupa un lado: la imagen se aparta
+            "hueco" -> vista.setPadding(0, (vista.height * d.getDouble("arriba")).toInt(), (vista.width * d.getDouble("derecha")).toInt(), (vista.height * d.getDouble("abajo")).toInt())
             "velocidad" -> p.setPlaybackSpeed(d.getDouble("x").toFloat())
             "audio" -> elegir(C.TRACK_TYPE_AUDIO, d.getInt("n"))
             "dentro" -> elegir(C.TRACK_TYPE_TEXT, d.getInt("n"))

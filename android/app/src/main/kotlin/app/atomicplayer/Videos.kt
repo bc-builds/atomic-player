@@ -129,8 +129,23 @@ class Videos(private val ctx: Context) {
         cr.openInputStream(uri)!!.use { e -> f.outputStream().use { e.copyTo(it) } }
         return sub(f)
     }
+    /** De qué vídeo hacen falta ahora: si se cambia, se deja de leer el otro */
+    @Volatile var viendo = ""
+    private fun frases(id: String, n: Int): ByteArray {
+        val f = File(ctx.cacheDir, "frases/${carpeta(id).name}-$n.srt")
+        if (!f.isFile) {
+            val antes = System.nanoTime()
+            val t = Letras(ctx) { viendo == id }.srt(uri(id), n)
+            Log.i("AtomicPlayer", "frases en ${(System.nanoTime() - antes) / 1_000_000} ms")
+            f.parentFile!!.mkdirs()
+            f.parentFile!!.listFiles()?.sortedBy { it.lastModified() }?.dropLast(50)?.forEach { it.delete() }
+            f.writeText(t)
+        }
+        return f.readBytes()
+    }
     /** En base64, que la codificación la adivina la interfaz */
     fun sub(id: String, cual: String): String {
+        if (cual.startsWith("dentro:")) return android.util.Base64.encodeToString(frases(id, cual.removePrefix("dentro:").toInt()), android.util.Base64.NO_WRAP)
         val f = File(carpeta(id), File(cual.removePrefix("fuera:")).name)
         if (!f.isFile) throw Aviso("Esos subtítulos ya no están.")
         return android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)

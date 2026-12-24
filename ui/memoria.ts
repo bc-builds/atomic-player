@@ -1,9 +1,10 @@
 import type { Video } from '../logica/tipos';
 import { puente } from './puente';
+import type { Sonido } from './sonido';
 
 /** Por dónde vas en cada vídeo. Se reconoce por nombre y tamaño: así sigue sirviendo aunque lo cambies de carpeta */
 export interface Recuerdo { t: number; dur: number; visto?: boolean; cuando: number; audio?: number; sub?: string; sub2?: string; retraso?: number }
-export interface Gustos { volumen: number; idioma?: string; letra: 'pequena' | 'normal' | 'grande' }
+export interface Gustos { volumen: number; idioma?: string; letra: 'pequena' | 'normal' | 'grande'; sonido?: Sonido }
 const leer = <T>(k: string, si: T): T => { try { return { ...si, ...JSON.parse(puente.leer(k) ?? '{}') }; } catch { return si; } };
 const recuerdos = leer<Record<string, Recuerdo>>('recuerdos', {});
 export const gustos = leer<Gustos>('gustos', { volumen: 1, letra: 'normal' });

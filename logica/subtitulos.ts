@@ -30,12 +30,16 @@ export function leerSubs(crudo: string): Frase[] {
   }
   return salen.filter(f => f.texto && f.a > f.de).sort((x, y) => x.de - y.de);
 }
-/** Lo que toca en ese segundo. Puede haber dos frases a la vez */
-export function enEl(frases: Frase[], t: number): string {
+/** La última que ha empezado en ese segundo. -1 si aún ninguna */
+export function ultima(frases: Frase[], t: number): number {
   let i = 0, j = frases.length;
   while (i < j) { const k = (i + j) >> 1; if (frases[k].de <= t) i = k + 1; else j = k; }
-  const van: string[] = [];
-  for (let k = i - 1; k >= 0 && k > i - 12; k--) if (frases[k].a > t && !van.includes(frases[k].texto)) van.unshift(frases[k].texto);
+  return i - 1;
+}
+/** Lo que toca en ese segundo. Puede haber dos frases a la vez */
+export function enEl(frases: Frase[], t: number): string {
+  const i = ultima(frases, t), van: string[] = [];
+  for (let k = i; k >= 0 && k > i - 11; k--) if (frases[k].a > t && !van.includes(frases[k].texto)) van.unshift(frases[k].texto);
   return van.join('\n');
 }
 /** Los subtítulos viejos vienen en cualquier codificación */

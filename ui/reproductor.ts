@@ -3,14 +3,16 @@ import { enEl, leerSubs, type Frase } from '../logica/subtitulos';
 import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos';
 import { CineMovil, CinePc, type Cine, type Oyente } from './cine';
 import { $, boton, crear, opciones } from './dom';
+import { Frases } from './frases';
 import { gusto, gustos, intro, ponerIntro, recordar, recuerdo } from './memoria';
 import { movil, puente, type Modo } from './puente';
+import type { Sonido } from './sonido';
 
 const PLAY = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 1.5L14 8L3 14.5Z" fill="currentColor"/></svg>';
 const PAUSA = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 2h3.5v12H3ZM9.5 2H13v12H9.5Z" fill="currentColor"/></svg>';
 const ESTADOS: Record<string, string> = { curso: 'viendo', pendiente: 'pendiente', terminado: 'vista', abandonado: 'abandonada' };
 
-interface Viendo { v: Video; f: Ficha; todos: Video[]; letras: Frase[]; letras2: Frase[]; sub: string; sub2: string; retraso: number; audio: number; velocidad: number }
+interface Viendo { v: Video; f: Ficha; todos: Video[]; letras: Frase[]; letras2: Frase[]; sub: string; sub2: string; retraso: number; audio: number; velocidad: number; leidas: Map<string, Promise<Frase[]>> }
 let x: Viendo | null = null;
 let modo: Modo = 'normal';
 let turno = 0;
@@ -26,9 +28,10 @@ const oyente: Oyente = {
   pistas: p => {
     if (!x) return;
     x.f = { ...x.f, audios: p.audios, subs: [...x.f.subs.filter(s => s.id.startsWith('fuera')), ...p.subs] };
-    $('menus').querySelector<HTMLElement>('[data-menu=audio]')!.hidden = p.audios.length < 2;
     if (!x.sub) elegirSolo();
+    mirarFrases();
   },
+  dice: t => decir(t),
   letra: t => { if (x?.sub.startsWith('dentro')) poner('letra1', t); },
 };
 const motor: Cine = movil ? new CineMovil(oyente) : new CinePc($<HTMLVideoElement>('video'), oyente);
@@ -50,7 +53,7 @@ function asomar() {
 }
 function esconder() {
   const dentro = document.activeElement?.closest('.controles') && document.activeElement.matches(':focus-visible');
-  if (x && !esAudio(x.v) && !motor.parado && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
+  if (x && !esAudio(x.v) && !motor.parado && !frases.abierta && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
 }
 
 // ---- abrir y cerrar ----
@@ -70,13 +73,14 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   for (const l of ['letra1', 'letra2']) poner(l, '');
   $('marcas').replaceChildren();
   motor.cerrar();
+  frases.limpiar();
   ponerPortada(v);
   asomar();
   let f: Ficha;
   try { f = await puente.mirar(v.id); } catch (e) { if (n === turno) { cerrar(); throw e; } return; }
   if (n !== turno) return;
   const r = recuerdo(v), audio = r?.audio && (movil || r.audio < f.audios.length) ? r.audio : 0;
-  x = { v, f, todos, letras: [], letras2: [], sub: '', sub2: '', retraso: r?.retraso ?? 0, audio, velocidad: 1 };
+  x = { v, f, todos, letras: [], letras2: [], sub: '', sub2: '', retraso: r?.retraso ?? 0, audio, velocidad: 1, leidas: new Map() };
   const desde = r && !r.visto && r.t > 15 && r.t < (f.dur || Infinity) - 5 ? r.t : 0;
   motor.velocidad(1);
   motor.volumen(gustos.volumen);
@@ -85,7 +89,6 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   $('otro').hidden = !siguiente(v, todos);
   $('mini').hidden = movil && esAudio(v);
   $('punta').querySelector('img')!.hidden = true;
-  $('menus').querySelector<HTMLElement>('[data-menu=audio]')!.hidden = f.audios.length < 2;
   $('menus').querySelector('[data-menu=velocidad]')!.textContent = '1×';
   $('menus').querySelector<HTMLElement>('[data-menu=intro]')!.hidden = !claveSerie(v);
   introSaltada = false;
@@ -93,6 +96,7 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   $('marcas').replaceChildren(...(v.marcas ?? []).map(m => { const i = crear('i'); i.style.left = m.t / f.dur * 100 + '%'; return i; }));
   if ('mediaSession' in navigator && !movil) navigator.mediaSession.metadata = new MediaMetadata({ title: nombreDe(v), artist: 'Atomic Player' });
   elegirSolo();
+  mirarFrases();
   void puente.apps().then(a => { hayApps = a; }, () => {});
   vigilarSubs(n);
 }
@@ -115,6 +119,8 @@ export function cerrar() {
   x = null;
   motor.cerrar();
   if (modo !== 'normal') cambiarModo('normal');
+  bloquear(false);
+  abrirFrases(false);
   clearTimeout(relojMando);
   clearInterval(cuenta);
   menu.hidden = $('dicho').hidden = cine.hidden = true;
@@ -156,21 +162,83 @@ async function ponerSub(cual: 1 | 2, id: string, aMano = true) {
   }
   const delMotor = id.startsWith('dentro') && !!motor.dentro;
   if (cual === 1) motor.dentro?.(delMotor ? Number(id.slice(7)) : null);
+  if (cual === 1 || !id) mirarFrases();
   if (!id || delMotor) return;
   const espera = setTimeout(() => decir('Leyendo los subtítulos…', true), 700);
   try {
-    const l = leerSubs(await puente.sub(y.v.id, id));
+    const l = await leer(y, id);
     if (n !== turno || (cual === 1 ? y.sub : y.sub2) !== id) return;
-    if (!l.length) throw Error('Esos subtítulos están vacíos.');
-    if (cual === 1) y.letras = l; else y.letras2 = l;
+    if (cual === 1) y.letras = l; else { y.letras2 = l; mirarFrases(); }
     $('dicho').hidden = true;
     pintar();
   } catch (e) { if (n === turno) decir((e as Error).message, true); } finally { clearTimeout(espera); }
 }
+function leer(y: Viendo, id: string) {
+  let l = y.leidas.get(id);
+  if (!l) {
+    l = puente.sub(y.v.id, id).then(t => { const l = leerSubs(t); if (!l.length) throw Error('Esos subtítulos están vacíos.'); return l; });
+    y.leidas.set(id, l);
+    l.catch(() => y.leidas.delete(id));
+  }
+  return l;
+}
+
+// ---- la lista de frases ----
+const frases = new Frases({ t: () => motor.t - (x?.retraso ?? 0), ir: t => { $('fin').hidden = true; clearInterval(cuenta); motor.ir(t + (x?.retraso ?? 0)); pintar(); }, play: () => motor.play(), pausa: () => motor.pausa(), parado: () => motor.parado });
+let puestas = '';   // de qué subtítulos son las de la lista
+/** Las de los subtítulos puestos; sin ninguno, las de tu idioma o las primeras */
+const fuente = () => x!.sub || (x!.f.subs.find(s => s.idioma === (gustos.idioma || 'es')) ?? x!.f.subs[0])?.id || '';
+function mirarFrases() {
+  if (!x) return;
+  $('verfrases').hidden = !x.f.subs.length;
+  if (!x.f.subs.length) abrirFrases(false); else if (frases.abierta) void cargarFrases();
+}
+async function cargarFrases() {
+  const y = x!, id = fuente(), clave = [turno, id, y.sub2, y.letras2.length].join('|');
+  if (!id || (puestas === clave && frases.hay)) return frases.hay;
+  if (!y.leidas.has(id) || !frases.hay) frases.poner([], [], 'Leyendo las frases…');
+  puestas = clave;
+  try {
+    const l = await leer(y, id);
+    if (x !== y || puestas !== clave) return false;
+    frases.poner(l, y.sub2 === id ? [] : y.letras2, '');
+    frases.pasa();
+    return true;
+  } catch (e) { if (x === y && puestas === clave) { puestas = ''; frases.avisar((e as Error).message); if (!frases.abierta) decir((e as Error).message, true); } return false; }
+}
+function abrirFrases(si: boolean) {
+  if (si === frases.abierta) return;
+  frases.abrir(si);
+  cine.classList.toggle('confrases', si);
+  $('verfrases').setAttribute('aria-expanded', String(si));
+  if (si) { if (!menu.hidden) cerrarMenu(); llena = false; motor.llenar?.(false); void cargarFrases(); }
+  hacerSitio();
+  asomar();
+}
+/** Las teclas valen aunque la lista esté cerrada */
+async function conFrases(f: () => void) {
+  if (!x?.f.subs.length) return decir('No tiene subtítulos');
+  const reloj = setTimeout(() => decir('Leyendo las frases…', true), 300);
+  const hay = await cargarFrases();
+  clearTimeout(reloj);
+  if (hay) f();
+}
+/** Con la lista abierta, la imagen se aparta para que no la tape */
+function hacerSitio() {
+  const alto = $('mando').offsetHeight;
+  if (alto) cine.style.setProperty('--mando', alto + 'px');
+  const c = cine.getBoundingClientRect(), si = frases.abierta && modo !== 'mini' && !document.body.classList.contains('pequeno') && c.height > 0, r = $('frases').getBoundingClientRect(), debajo = r.width > c.width * .9;
+  const arriba = si ? $('cabeza').offsetHeight : 0, abajo = si ? debajo ? c.bottom - r.top : alto : 0, derecha = si && !debajo ? r.width : 0;
+  for (const [k, v] of Object.entries({ arriba, abajo, derecha })) cine.style.setProperty('--h-' + k, v + 'px');
+  motor.hueco?.({ arriba: arriba / innerHeight, abajo: abajo / innerHeight, derecha: derecha / innerWidth });
+}
+new ResizeObserver(() => hacerSitio()).observe($('mando'));
+addEventListener('resize', () => hacerSitio());
+
 export function anadirSub(s: Sub, poner: boolean = true) {
   if (!x) return;
   if (!x.f.subs.some(y => y.id === s.id)) x.f.subs.unshift(s);
-  if (poner) void ponerSub(1, s.id);
+  if (poner) void ponerSub(1, s.id); else mirarFrases();
   if (!menu.hidden) abrirMenu(menu.dataset.cual!);
 }
 /** Atomic Sub los deja al lado del vídeo: en cuanto aparecen, se ponen */
@@ -214,6 +282,7 @@ function pintar() {
   if (!x.sub.startsWith('dentro') || !motor.dentro) poner('letra1', enEl(x.letras, motor.t - x.retraso));
   poner('letra2', enEl(x.letras2, motor.t - x.retraso));
   mirarIntro();
+  frases.pasa();
 }
 
 // ---- la intro ----
@@ -285,8 +354,11 @@ function abrirMenu(cual: string) {
     g.append(boton('Cargar un archivo', () => void puente.cargarSub().then(s => { if (s) anadirSub(s); }, e => decir(e.message, true))));
     if (hay('sub') && !esAudio(y.v)) g.append(boton('Crearlos con Atomic Sub', () => void pasar('sub')));
     menu.append(g);
-  } else if (cual === 'audio') menu.append(opciones('Audio', 'audio', y.f.audios.map(a => [String(a.n), [a.idioma ? nombreIdioma(a.idioma) : `Pista ${a.n + 1}`, a.titulo].filter(Boolean).join(' / ')]), String(y.audio), v => { y.audio = Number(v); motor.audio(y.audio); guardar(); }));
-  else if (cual === 'intro') {
+  } else if (cual === 'audio') {
+    if (y.f.audios.length > 1) menu.append(opciones('Audio', 'audio', y.f.audios.map(a => [String(a.n), [a.idioma ? nombreIdioma(a.idioma) : `Pista ${a.n + 1}`, a.titulo].filter(Boolean).join(' / ')]), String(y.audio), v => { y.audio = Number(v); motor.audio(y.audio); guardar(); }));
+    menu.append(opciones('Cómo se oye', 'sonido', [['', 'Normal'], ['voces', 'Voces claras'], ['noche', 'Modo noche']], gustos.sonido ?? '', v => { gusto({ sonido: v as Sonido }); motor.sonido(v as Sonido); }),
+      crear('p', 'pequeno', 'Voces claras sube los diálogos. Modo noche baja lo fuerte y sube lo flojo.'));
+  } else if (cual === 'intro') {
     const serie = claveSerie(y.v), i = intro(serie), g = crear('div', 'grupo');
     const marcar = (n: { de: number; a: number }) => { introSaltada = true; ponerIntro(serie, { ...intro(serie), ...n }); abrirMenu('intro'); pintar(); };
     menu.append(crear('h3', '', 'La intro de ' + leerNombre(y.v.nombre).titulo), crear('p', '', 'Márcala una vez y vale para todos sus episodios.'));
@@ -329,7 +401,7 @@ letra();
 
 // ---- mandos ----
 const alternar = () => { if (!x) return; if (motor.parado) { $('fin').hidden = true; clearInterval(cuenta); motor.play(); } else motor.pausa(); };
-const saltar = (s: number) => { if (!x) return; $('fin').hidden = true; clearInterval(cuenta); motor.ir(motor.t + s); decir((s > 0 ? '+' : '−') + Math.abs(s) + ' s'); asomar(); };
+const saltar = (s: number) => { if (!x) return; $('fin').hidden = true; clearInterval(cuenta); frases.soltar(); motor.ir(motor.t + s); decir((s > 0 ? '+' : '−') + Math.abs(s) + ' s'); asomar(); };
 function volumen(v: number, dilo = true) {
   v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
   gusto({ volumen: v });
@@ -351,10 +423,11 @@ function pintarModo() {
   document.body.classList.toggle('completa', modo === 'completa');
   $('mini').textContent = modo === 'mini' ? 'Agrandar' : 'Mini';
   $('completa').textContent = modo === 'completa' ? 'Ventana' : 'Completa';
+  hacerSitio();
 }
 /** Atrás, por pasos: el menú, la pantalla completa, el vídeo. false si ya no hay nada que cerrar */
 export function atras(): boolean {
-  if (!menu.hidden) cerrarMenu(); else if (modo !== 'normal') cambiarModo('normal'); else if (!cine.hidden) cerrar(); else return false;
+  if (!$('bloqueo').hidden) asomarCandado(); else if (!menu.hidden) cerrarMenu(); else if (frases.abierta) abrirFrases(false); else if (modo !== 'normal') cambiarModo('normal'); else if (!cine.hidden) cerrar(); else return false;
   return true;
 }
 
@@ -367,6 +440,8 @@ $('mini').onclick = () => movil ? puente.cine!('mini') : cambiarModo(modo === 'm
 $('completa').onclick = () => movil ? puente.cine!('girar') : cambiarModo(modo === 'completa' ? 'normal' : 'completa');
 $('mudo').onclick = mudo;
 $('saltar').onclick = saltarIntro;
+$('verfrases').onclick = () => abrirFrases(!frases.abierta);
+$('bloquear').onclick = () => bloquear(true);
 $('volumen').querySelector('input')!.oninput = e => volumen(Number((e.target as HTMLInputElement).value), false);
 $('menus').addEventListener('click', e => {
   const c = (e.target as HTMLElement).closest<HTMLElement>('[data-menu]')?.dataset.menu;
@@ -407,13 +482,80 @@ function asomarPunta(p: number) {
   e.style.left = `clamp(0px, calc(${p * 100}% - ${e.offsetWidth / 2}px), calc(100% - ${e.offsetWidth}px))`;
 }
 barra.oninput = () => { arrastrando = true; asomarPunta(Number(barra.value) / (motor.dur || 1)); pintar(); };
-barra.onchange = () => { arrastrando = false; $('punta').hidden = true; $('fin').hidden = true; clearInterval(cuenta); motor.ir(Number(barra.value)); asomar(); };
+barra.onchange = () => { arrastrando = false; $('punta').hidden = true; $('fin').hidden = true; clearInterval(cuenta); frases.soltar(); motor.ir(Number(barra.value)); asomar(); };
 barra.onpointermove = e => {
   if (e.pointerType === 'touch') return;   // con el dedo, solo al arrastrar
   const r = barra.getBoundingClientRect();
   asomarPunta(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
 };
 barra.onpointerleave = () => { $('punta').hidden = true; };
+
+// ---- el móvil: bloqueo y gestos ----
+let relojCandado: ReturnType<typeof setTimeout> | undefined;
+/** Para verlo sin que un roce lo pare. Un toque enseña el botón de quitarlo */
+function bloquear(si: boolean) {
+  if ($('bloqueo').hidden === !si) return;
+  $('bloqueo').hidden = !si;
+  if (!si) return asomar();
+  cerrarMenu();
+  abrirFrases(false);
+  clearTimeout(relojMando);
+  cine.classList.add('solo');
+  asomarCandado();
+}
+function asomarCandado() {
+  const b = $('bloqueo').querySelector('button')!;
+  b.hidden = false;
+  clearTimeout(relojCandado);
+  relojCandado = setTimeout(() => { b.hidden = true; }, 2500);
+}
+$('bloqueo').onclick = e => { if ((e.target as HTMLElement).closest('button')) bloquear(false); else asomarCandado(); };
+
+let llena = false;
+/** De lado avanza; arriba y abajo, brillo a la izquierda y volumen a la derecha; con dos dedos, llenar la pantalla */
+function gestos(e: HTMLElement) {
+  const dedos = new Map<number, { x: number; y: number }>();
+  let de = { x: 0, y: 0, t: 0 }, que: '' | 'tiempo' | 'brillo' | 'volumen' | 'pellizco' | 'nada' = '', abertura = 0, a = 0;
+  const entre = () => { const [p, q] = [...dedos.values()]; return Math.hypot(p.x - q.x, p.y - q.y); };
+  e.addEventListener('pointerdown', ev => {
+    if (!x) return;
+    if (!dedos.size) {
+      de = { x: ev.clientX, y: ev.clientY, t: motor.t };
+      // desde el borde es Android quien manda: atrás y la barra de notificaciones
+      que = ev.clientX < 24 || ev.clientX > innerWidth - 24 || ev.clientY < 40 || ev.clientY > innerHeight - 40 ? 'nada' : '';
+    }
+    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (dedos.size === 2) { que = 'pellizco'; abertura = entre(); }
+  });
+  e.addEventListener('pointermove', ev => {
+    if (!x || !dedos.has(ev.pointerId)) return;
+    dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const dx = ev.clientX - de.x, dy = de.y - ev.clientY;
+    if (!que) {
+      if (Math.hypot(dx, dy) < 18) return;
+      que = Math.abs(dx) > Math.abs(dy) ? 'tiempo' : esAudio(x.v) || de.x > innerWidth / 2 ? 'volumen' : 'brillo';
+      if (que !== 'tiempo') motor.nivel!(que, 0, true);
+    }
+    if (que === 'tiempo') {   // de lado a lado, minuto y medio
+      a = Math.max(0, Math.min(motor.dur, de.t + dx / innerWidth * 90));
+      const s = Math.round(a - de.t);
+      decir(`${hora(a)} / ${s < 0 ? '−' : '+'}${Math.abs(s)} s`);
+    } else if (que === 'brillo' || que === 'volumen') motor.nivel!(que, dy / innerHeight * 1.4, false);
+  });
+  const suelta = (ev: PointerEvent) => {
+    if (!dedos.has(ev.pointerId)) return;
+    if (que === 'pellizco' && dedos.size === 2 && !frases.abierta && x && !esAudio(x.v)) {
+      const k = entre() / abertura;
+      if (k > 1.15 || k < .87) { llena = k > 1; motor.llenar!(llena); decir(llena ? 'Llena la pantalla' : 'Imagen entera'); }
+    }
+    dedos.delete(ev.pointerId);
+    if (que === 'tiempo' && ev.type === 'pointerup' && x) { $('fin').hidden = true; clearInterval(cuenta); frases.soltar(); motor.ir(a); }
+    if (que === 'tiempo') que = 'nada';
+  };
+  e.addEventListener('pointerup', suelta);
+  e.addEventListener('pointercancel', suelta);
+}
+if (movil) gestos($('toque'));
 
 let ultimo = { cuando: 0, lado: 0 }, toque: ReturnType<typeof setTimeout> | undefined;
 $('toque').addEventListener('click', e => {
@@ -423,18 +565,18 @@ $('toque').addEventListener('click', e => {
   clearTimeout(toque);
   if (Date.now() - ultimo.cuando < 320 && ultimo.lado === lado) { if (lado) { saltar(lado * 10); ultimo.cuando = Date.now(); } else { alternar(); ultimo.cuando = 0; } return; }
   ultimo = { cuando: Date.now(), lado };
-  toque = setTimeout(() => { if (cine.classList.contains('solo')) asomar(); else if (!motor.parado) cine.classList.add('solo'); }, 320);
+  toque = setTimeout(() => { if (cine.classList.contains('solo')) asomar(); else if (!motor.parado && !frases.abierta) cine.classList.add('solo'); }, 320);
 });
 if (!movil) $('toque').addEventListener('dblclick', () => cambiarModo(modo === 'completa' ? 'normal' : 'completa'));
 cine.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') asomar(); });
 cine.addEventListener('pointerdown', e => { if ((e.target as HTMLElement).closest('.controles')) asomar(); });
-cine.addEventListener('wheel', e => { if (!movil && !(e.target as HTMLElement).closest('#menu')) volumen(gustos.volumen - Math.sign(e.deltaY) * .05); }, { passive: true });
+cine.addEventListener('wheel', e => { if (!movil && !(e.target as HTMLElement).closest('#menu, #frases')) volumen(gustos.volumen - Math.sign(e.deltaY) * .05); }, { passive: true });
 
 addEventListener('keydown', e => {
   if (cine.hidden || e.ctrlKey || e.altKey || e.metaKey) return;
   const en = e.target as HTMLElement, tecla = e.key.toLowerCase();
   if (tecla === 'escape') { e.preventDefault(); atras(); return; }
-  if (!x) return;
+  if (!x || en.matches('input[type=search]')) return;
   // dentro de un menú o de una barra, las flechas y el espacio son suyos
   if (en.matches('#menu input, #volumen input') && /^arrow|^ $/.test(tecla)) return;
   if (en.matches('button') && (tecla === ' ' || tecla === 'enter')) return;
@@ -442,15 +584,18 @@ addEventListener('keydown', e => {
     ' ': alternar, k: alternar, arrowleft: () => saltar(-10), arrowright: () => saltar(10), arrowup: () => volumen(gustos.volumen + .05), arrowdown: () => volumen(gustos.volumen - .05),
     o: () => { if (!$('saltar').hidden) saltarIntro(); }, f: () => $('completa').click(), i: () => $('mini').click(), m: mudo, n: () => $('otro').click(),
     s: () => { const s = x!.sub ? '' : x!.f.subs[0]?.id ?? ''; void ponerSub(1, s); decir(s ? 'Subtítulos puestos' : 'Sin subtítulos'); },
+    l: () => $('verfrases').hidden ? decir('No tiene subtítulos') : $('verfrases').click(), r: () => void conFrases(() => frases.otraVez()), a: () => void conFrases(() => frases.mover(-1)), d: () => void conFrases(() => frases.mover(1)),
     '<': () => velocidad(Math.max(.5, x!.velocidad - .25)), '>': () => velocidad(Math.min(2, x!.velocidad + .25)),
   };
   if (hace[tecla]) { e.preventDefault(); hace[tecla](); asomar(); }
 });
 $('mini').hidden = $('completa').hidden = false;
+motor.sonido(gustos.sonido ?? '');
 if (movil) {
   $('completa').textContent = 'Girar';
+  $('bloquear').hidden = false;
   // en la ventana pequeña de Android solo cabe la imagen: los botones los pone él
-  Object.assign(window, { enPequeno: (si: boolean) => { cerrarMenu(); document.body.classList.toggle('pequeno', si); if (!si) asomar(); } });
+  Object.assign(window, { enPequeno: (si: boolean) => { cerrarMenu(); document.body.classList.toggle('pequeno', si); hacerSitio(); if (!si) asomar(); } });
 } else {
   $('volumen').hidden = false;
   volumen(gustos.volumen, false);

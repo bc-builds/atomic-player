@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agrupar, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
-import { aTexto, enEl, leerSubs } from '../dist/logica/subtitulos.mjs';
+import { aTexto, enEl, leerSubs, ultima } from '../dist/logica/subtitulos.mjs';
 import { leerFfmpeg } from '../dist/logica/mirar.mjs';
 
 test('entiende los nombres de los archivos', () => {
@@ -64,4 +64,5 @@ test('decide si hay que convertir', () => {
   assert.deepEqual((y => [y.directo, y.copia])(leerFfmpeg(s('matroska,webm', 'h264 (High 10), yuv420p10le(progressive)', 'aac'))), [false, false]);
   assert.equal(leerFfmpeg(s('avi', 'mpeg4 (Simple Profile), yuv420p', 'mp3')).directo, false);
 });
+test('la última frase que ha empezado', () => { const l = [{ de: 1, a: 2 }, { de: 3, a: 9 }, { de: 5, a: 6 }]; assert.deepEqual([0, 1, 2.5, 4, 7].map(t => ultima(l, t)), [-1, 0, 0, 1, 2]); });
 test('horas', () => { assert.equal(hora(65), '1:05'); assert.equal(hora(3725.9), '1:02:05'); assert.equal(hora(NaN), '0:00'); });

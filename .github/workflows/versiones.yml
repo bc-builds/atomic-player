@@ -85,7 +85,7 @@ jobs:
           echo "lista=si" >> "$GITHUB_OUTPUT"
       - name: Compilar
         working-directory: android
-        run: ./gradlew assembleRelease assembleDebug --console=plain -Pemulador -Pcompilacion=${{ github.run_number }} -Prepositorio=${{ github.repository }}
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug --console=plain -Pemulador -Pcompilacion=${{ github.run_number }} -Prepositorio=${{ github.repository }}
       - name: Preparar el emulador
         timeout-minutes: 8
         run: |

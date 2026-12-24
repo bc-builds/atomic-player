@@ -30,6 +30,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -87,6 +89,19 @@ class MainActivity : Activity() {
         dentro = cine.abierto
         barras()
         if (!dentro) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (!dentro) brillo(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+    }
+    private fun brillo(x: Float) { window.attributes = window.attributes.apply { screenBrightness = x } }
+    private var partia = 0f
+    /** Deslizando el dedo: «cuanto» es lo que se ha movido desde que empezó, en partes de la pantalla */
+    private fun nivel(que: String, cuanto: Float, empieza: Boolean) {
+        val audio = getSystemService(AudioManager::class.java)
+        val tope = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (empieza) partia = if (que == "volumen") audio.getStreamVolume(AudioManager.STREAM_MUSIC) / tope.toFloat() else window.attributes.screenBrightness.takeIf { it >= 0 }
+            ?: (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+        val x = (partia + cuanto).coerceIn(0f, 1f)
+        if (que == "brillo") brillo(max(.01f, x)) else try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (x * tope).roundToInt(), 0) } catch (e: SecurityException) { Log.w("AtomicPlayer", e) }   // «No molestar» puede no dejar
+        aLaInterfaz("window.delCine && delCine('dice', '${if (que == "brillo") "Brillo" else "Volumen"} ${(x * 100).roundToInt()}')")
     }
     @Suppress("DEPRECATION")
     private fun barras() {
@@ -192,7 +207,7 @@ class MainActivity : Activity() {
                 when (que) {
                     "biblioteca" -> JSONObject().put("videos", videos.todos()).put("carpetas", JSONArray()).put("permiso", videos.permiso()).put("audios", videos.permisoAudios())
                     "abiertos" -> lista(synchronized(llegados) { llegados.toList().also { llegados.clear() } })
-                    "mirar" -> videos.mirar(d.getString("id")).also { viendo = d.getString("id") }
+                    "mirar" -> { viendo = d.getString("id"); videos.viendo = viendo; videos.mirar(viendo) }
                     "sub" -> videos.sub(d.getString("id"), d.getString("cual"))
                     "apps" -> JSONArray(APPS.map { (id, paquete) -> JSONObject().put("id", id).put("esta", paquete != null && packageManager.getLaunchIntentForPackage(paquete) != null) })
                     "pasar" -> pasar(d.getString("app"), d.optString("id").takeIf { !d.isNull("id") }, d.optString("texto"))
@@ -209,6 +224,7 @@ class MainActivity : Activity() {
             when (orden) {
                 "girar" -> girar()
                 "mini" -> encoger()
+                "brillo", "volumen" -> JSONObject(datos).let { nivel(orden, it.getDouble("cuanto").toFloat(), it.getBoolean("empieza")) }
                 else -> try { this@MainActivity.cine.orden(orden, JSONObject(datos), videos::uri) } catch (e: Aviso) { Log.w("AtomicPlayer", e) }
             }
         }

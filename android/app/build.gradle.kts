@@ -67,4 +67,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     // ffmpeg para lo que el móvil no trae: AC3, DTS, HEVC de 10 bits… (GPL-3.0)
     implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
+    testImplementation("junit:junit:4.13.2")
 }

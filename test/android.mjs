@@ -11,7 +11,7 @@ const APP = 'app.atomicplayer', M = mkdtempSync(join(tmpdir(), 'android-')), sh 
 const captura = () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 });
 const foto = n => { if (process.env.FOTOS) writeFileSync(join(process.env.FOTOS, `movil-${n}.png`), captura()); };
 /** El color de en medio de la pantalla */
-const color = () => { writeFileSync(join(M, 'c.png'), captura()); return [...execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'c.png'), '-vf', 'crop=8:8,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]; };
+const color = (alto = .5) => { writeFileSync(join(M, 'c.png'), captura()); return [...execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'c.png'), '-vf', `crop=8:8:(iw-8)/2:(ih-8)*${alto},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]; };
 
 /** El emulador va justo y a veces se cuelga su propio lanzador, con un cartel encima de todo. Se quita, salvo que la colgada sea esta app */
 const despejar = () => {
@@ -145,6 +145,52 @@ await p.evaluate(() => document.querySelector('#seguir .dale').click());
 await hasta(44);
 assert.ok(await hora() < 55);
 bien('sigue donde ibas aunque se cierre a la fuerza');
+
+// ---- las frases, el sonido y los gestos ----
+await pulsa('[data-menu=subs]'); await p.evaluate(() => document.querySelectorAll('#menu input[name=sub]')[1].click()); await pulsa('[data-menu=subs]');
+await pulsa('#verfrases');
+await espera(() => document.querySelectorAll('.todas button').length === 29);   // las 29, y no solo las que ya han pasado
+await p.waitForTimeout(800); foto('frases');
+await p.evaluate(() => { const b = document.querySelector('#frases input'); b.value = 'VEINTE'; b.dispatchEvent(new Event('input')); });
+assert.equal(await p.evaluate(() => document.querySelectorAll('.todas button:not([hidden])').length), 19);
+await p.evaluate(() => document.querySelector('.todas button:not([hidden])').click());
+await espera(() => { const t = Number(document.querySelector('#barra').value); return t >= 20 && t < 40; });
+await dice('#letra1', 'Ya son veinte');
+adb('shell', 'input keyevent BACK');
+await espera(() => document.querySelector('#frases').hidden && !document.querySelector('#cine').hidden);
+await va(20, [0, 1, 0], 'la lista de frases saca las de dentro del vídeo, busca y salta');
+await pulsa('[data-menu=audio]'); await p.evaluate(() => document.querySelector('#menu input[value=noche]').click()); await pulsa('[data-menu=audio]');
+for (let i = 0; !adb('logcat', '-d', '-s', 'AtomicPlayer').includes('suena con noche'); i++) { assert.ok(i < 40, 'el modo noche no llega al sonido'); await p.waitForTimeout(500); }
+const conNoche = await hora(); await hasta(conNoche + 1);
+bien('el modo noche pasa por el sonido y sigue sonando');
+console.log(adb('logcat', '-d', '-s', 'AtomicPlayer').split('\n').filter(l => l.includes('frases en')).join('\n'));
+await pulsa('#dale'); await espera(() => document.querySelector('#dale').dataset.parado === 'true');
+await mover(20);
+const [W, H] = adb('shell', 'wm size').match(/(\d+)x(\d+)\s*$/).slice(1).map(Number), desliza = (x, y, a, b) => adb('shell', `input swipe ${[x * W, y * H, a * W, b * H].map(Math.round).join(' ')} 700`);
+despejar();
+desliza(.3, .4, .6, .4);
+await espera(() => { const t = Number(document.querySelector('#barra').value); return t > 41 && t < 53; });
+await va(47, [0, 0, 1], 'deslizar de lado avanza');
+const volumen = () => Number(/volume is (\d+)/.exec(adb('shell', 'cmd media_session volume --stream 3 --get'))[1]), habia = volumen();
+desliza(.75, .5, .75, .3); await dice('#dicho', 'Volumen');
+assert.ok(volumen() > habia, `volumen: ${habia} -> ${volumen()}`);
+desliza(.25, .5, .25, .4); await dice('#dicho', 'Brillo');
+assert.match(adb('shell', 'dumpsys window windows'), /sbrt=[01]?\.\d+/);
+bien('a la derecha sube el volumen y a la izquierda el brillo');
+assert.ok(color(.25)[2] < 90, 'entera deja franjas');
+await p.evaluate(() => { const e = document.querySelector('#toque'), m = (que, id, x) => e.dispatchEvent(new PointerEvent(que, { pointerId: id, clientX: x, clientY: 250, bubbles: true })); m('pointerdown', 91, 140); m('pointerdown', 92, 180); m('pointermove', 91, 60); m('pointermove', 92, 260); m('pointerup', 91, 60); m('pointerup', 92, 260); });
+for (let i = 0; color(.25)[2] < 150; i++) { assert.ok(i < 30, 'no llena: ' + color(.25)); await p.waitForTimeout(500); }
+foto('llena');
+bien('con dos dedos llena la pantalla');
+await pulsa('#bloquear');
+desliza(.6, .4, .3, .4);
+adb('shell', 'input keyevent BACK');
+await p.waitForTimeout(500); foto('bloqueado');
+assert.ok(await hora() > 41); assert.ok(await p.evaluate(() => !document.querySelector('#cine').hidden && !document.querySelector('#bloqueo').hidden));
+await p.evaluate(() => document.querySelector('#bloqueo button').click());
+assert.ok(await p.evaluate(() => document.querySelector('#bloqueo').hidden));
+await pulsa('#dale');
+bien('bloqueado no hace caso ni a los dedos ni a atrás');
 await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 58; b.dispatchEvent(new Event('change')); });
 await dice('#fin h2', 'T1 E2');
 await pulsa('#fin button');

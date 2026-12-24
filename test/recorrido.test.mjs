@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { buildSync } from 'esbuild';
 import { _electron } from 'playwright-core';
 import { casa } from './casa.mjs';
 
@@ -160,6 +161,66 @@ test('cambiar de audio sigue en el mismo sitio', async () => {
   await suena(t);
   assert.ok((await video()).t < t + 6);
   await menu('audio');
+});
+const letra = () => p.locator('#letra1').textContent();
+const actual = () => p.evaluate(() => document.querySelector('.todas [aria-current] span')?.textContent ?? '');
+test('la lista de frases: buscar, saltar, repetir y parar', async () => {
+  await p.keyboard.press('l');
+  await espera(() => document.querySelectorAll('.todas button').length === 2);
+  const lados = await p.evaluate(() => [document.querySelector('#video').getBoundingClientRect().right, document.querySelector('#frases').getBoundingClientRect().left]);
+  assert.ok(Math.abs(lados[0] - lados[1]) < 1, 'la lista no tapa la imagen: ' + lados);
+  await p.locator('.todas button').nth(1).evaluate(e => e.click());
+  await suena(30);
+  await espera(() => /treinta/.test(document.querySelector('.todas [aria-current]')?.textContent));
+  assert.match(await letra(), /Ya son treinta/);
+  await foto('frases');
+  await p.locator('#frases input').fill('QUE TAL');
+  assert.deepEqual(await p.locator('.todas button:not([hidden]) span').allTextContents(), ['Hola, qué tal Bonjour']);
+  await p.locator('#frases input').press('l');   // escribiendo, las teclas son letras
+  assert.equal(await p.locator('#frases p').textContent(), 'Nadie dice eso.');
+  await p.locator('#frases input').fill('');
+  await p.evaluate(() => document.activeElement.blur());
+  await p.keyboard.press('a');
+  await espera(() => document.querySelector('#video').currentTime < 30.6);   // al principio de esta; otra vez, a la de antes
+  await p.keyboard.press('a');
+  await suena(); assert.match(await letra(), /Hola/);
+  await pulsar('#frases', 'Repetir');
+  await espera(() => document.querySelector('#video').currentTime > 4);
+  await espera(() => document.querySelector('#video').currentTime < 2);   // acaba en el 5 y vuelve
+  assert.equal(await p.locator('[data-hace=repite]').getAttribute('aria-pressed'), 'true');
+  await pulsar('#frases', 'Repetir');
+  await pulsar('#frases', 'Parar tras cada una');
+  await espera(() => document.querySelector('#video').paused);
+  const t = (await video()).t; assert.ok(t > 4.8 && t < 5.5, 'para al acabar la frase: ' + t);
+  await p.keyboard.press(' '); await suena(5.5);   // y al darle sigue
+  await pulsar('#frases', 'Parar tras cada una');
+  await p.keyboard.press('r'); await espera(() => document.querySelector('#video').currentTime < 3);
+  await p.keyboard.press('Escape');
+  assert.ok(await p.locator('#frases').isHidden());
+  assert.ok(await p.locator('#cine').isVisible());
+  await p.keyboard.press('d'); await suena(30);   // las teclas van aunque esté cerrada
+});
+test('voces claras y modo noche', async () => {
+  await menu('audio'); await pulsar('#menu', 'Modo noche'); await foto('sonido'); await menu('audio');
+  await suena((await video()).t);
+  assert.equal(await p.evaluate(() => document.querySelector('#video').volume), 1);
+  // el filtro de verdad, con tonos: cuánto sale de cada uno
+  const js = buildSync({ entryPoints: [join(raiz, 'ui', 'sonido.ts')], bundle: true, format: 'iife', globalName: 'son', write: false }).outputFiles[0].text;
+  await p.evaluate(js + ';window.son = son');
+  const db = (modo, hz, izq, der) => p.evaluate(async ([modo, hz, izq, der]) => {
+    const c = new OfflineAudioContext(2, 96000, 48000), b = c.createBuffer(2, 96000, 48000), s = c.createBufferSource();
+    [izq, der].forEach((g, i) => { const d = b.getChannelData(i); for (let k = 0; k < d.length; k++) d[k] = g * Math.sin(2 * Math.PI * hz * k / 48000); });
+    s.buffer = b; window.son.filtrar(c, s, c.destination, modo); s.start();
+    const d = (await c.startRendering()).getChannelData(0).subarray(48000);
+    return 20 * Math.log10(Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length));
+  }, [modo, hz, izq, der]);
+  const centro = await db('voces', 1000, .01, .01), lados = await db('voces', 1000, .01, -.01), grave = await db('voces', 60, .01, .01), claro = await db('voces', 2500, .01, .01);
+  assert.ok(centro - lados > 5.5, `${centro} ${lados}`); assert.ok(claro - grave > 8, `${claro} ${grave}`);
+  const fuerte = await db('noche', 500, .9, .9), flojo = await db('noche', 500, .02, .02), antes = await db('', 500, .9, .9) - await db('', 500, .02, .02);
+  assert.ok(fuerte - flojo < antes - 15, `${antes} -> ${fuerte - flojo}`);
+  assert.ok(flojo > await db('', 500, .02, .02) + 6);
+  await menu('audio'); await pulsar('#menu', 'Voces claras'); await pulsar('#menu', 'Normal'); await menu('audio');
+  await suena((await video()).t);
 });
 test('al acabar pasa al siguiente episodio', async () => {
   await ir(59);

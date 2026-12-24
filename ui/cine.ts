@@ -1,6 +1,7 @@
 import { esAudio, idioma, nombreDe, nombreIdioma } from '../logica/nombres';
 import type { Ficha, Pista, Sub, Video } from '../logica/tipos';
 import { puente } from './puente';
+import { filtrar, type Sonido } from './sonido';
 
 /** Quien pone la imagen. En el ordenador, un <video>; en Android, ExoPlayer por detrás de la página */
 export interface Cine {
@@ -9,6 +10,13 @@ export interface Cine {
   velocidad(x: number): void; volumen(x: number): void; audio(n: number): void;
   /** Los subtítulos de dentro que lee el propio motor (solo Android). null para quitarlos */
   dentro?(n: number | null): void;
+  /** Voces claras o modo noche */
+  sonido(m: Sonido): void;
+  /** Dónde cabe la imagen, en partes de la pantalla. En el ordenador lo hace el estilo */
+  hueco?(h: { arriba: number; abajo: number; derecha: number }): void;
+  /** Llenar la pantalla aunque se corte un poco, brillo y volumen: los gestos del móvil */
+  llenar?(si: boolean): void;
+  nivel?(que: 'brillo' | 'volumen', cuanto: number, empieza: boolean): void;
   cerrar(): void;
   readonly t: number; readonly dur: number; readonly parado: boolean; readonly cargando: boolean;
 }
@@ -18,6 +26,7 @@ export interface Oyente {
   letra?(texto: string): void;
   /** Lo piden los cascos o el aviso del móvil */
   siguiente?(): void;
+  dice?(texto: string): void;
 }
 const dormir = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -158,7 +167,26 @@ export class CinePc implements Cine {
     if (!f.tiene(t)) this.aviso = setTimeout(() => void f.desde(t), 150);   // arrastrando la barra pasan muchos seguidos
   }
   velocidad(x: number) { this.e.defaultPlaybackRate = this.e.playbackRate = x; }
-  volumen(x: number) { this.e.volume = x; }
+  volumen(x: number) { this.cuanto = x; if (this.salida) this.salida.gain.value = x; else this.e.volume = x; }
+  private cuanto = 1;
+  private c?: AudioContext;
+  private entrada?: AudioNode;
+  private salida?: GainNode;
+  private soltar?: () => void;
+  sonido(m: Sonido) {
+    if (!m && !this.c) return;   // mientras nadie lo pida, el sonido va directo
+    if (!this.c) {
+      this.c = new AudioContext();
+      this.entrada = this.c.createMediaElementSource(this.e);
+      this.salida = this.c.createGain();
+      this.salida.connect(this.c.destination);
+      this.e.volume = 1;   // el volumen, al final: si no, bajito no habría nada que igualar
+    }
+    this.volumen(this.cuanto);
+    this.soltar?.();
+    this.soltar = filtrar(this.c, this.entrada!, this.salida!, m);
+    void this.c.resume();
+  }
   audio(n: number) { const t = this.t, sonaba = !this.parado; this.intentos = 0; if (!n && this.x!.f.directo) { this.flujo?.cerrar(); this.flujo = null; void puente.parar!(); this.e.src = '/video/' + this.x!.v.id; this.e.currentTime = t; } else this.convertir(t, n); if (sonaba) this.play(); }
   cerrar() {
     clearTimeout(this.aviso);
@@ -188,6 +216,7 @@ export class CineMovil implements Cine {
       }
       else if (que === 'letra') o.letra!(d);
       else if (que === 'siguiente') o.siguiente!();
+      else if (que === 'dice') o.dice!(d);
     };
   }
   /** Kotlin lo cuenta cuatro veces por segundo; entre medias se calcula */
@@ -201,6 +230,10 @@ export class CineMovil implements Cine {
   ir(t: number) { t = Math.max(0, Math.min(t, (this.dur || Infinity) - .2)); this.s = { ...this.s, t }; this.cuando = performance.now(); puente.cine!('ir', { t }); }
   velocidad(x: number) { this.x = x; puente.cine!('velocidad', { x }); }
   volumen() { /* los botones del móvil */ }
+  sonido(m: Sonido) { puente.cine!('sonido', { m }); }
+  hueco(h: object) { puente.cine!('hueco', h); }
+  llenar(si: boolean) { puente.cine!('llenar', { si }); }
+  nivel(que: string, cuanto: number, empieza: boolean) { puente.cine!(que, { cuanto, empieza }); }
   audio(n: number) { puente.cine!('audio', { n }); }
   dentro(n: number | null) { puente.cine!('dentro', { n: n ?? -1 }); }
   cerrar() { puente.cine!('cerrar'); }
