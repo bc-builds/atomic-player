@@ -43,6 +43,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'No se ha montado la vieja' }
           ./test/actualizacion.ps1 $env:VERSION
       - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: capturas-windows, path: capturas, if-no-files-found: ignore, retention-days: 3 }
+      - uses: actions/upload-artifact@v6
         with: { name: windows, path: salida/*.exe, if-no-files-found: error, retention-days: 3 }
 
   interfaz:
@@ -104,7 +107,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             adb install android/app/build/outputs/apk/debug/app-x86_64-debug.apk
-            timeout -k 5 600 node test/android.mjs || (adb logcat -d | grep -iE 'AtomicPlayer|ExoPlayer|chromium|AndroidRuntime' | tail -80; exit 1)
+            mkdir -p capturas
+            FOTOS=capturas timeout -k 5 600 node test/android.mjs || (adb logcat -d | grep -iE 'AtomicPlayer|ExoPlayer|chromium|AndroidRuntime' | tail -80; exit 1)
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: capturas-android, path: capturas, if-no-files-found: ignore, retention-days: 3 }
       - name: Preparar los APK
         if: steps.firma.outputs.lista == 'si'
         run: |
@@ -124,7 +131,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
-        with: { path: listo, merge-multiple: true }
+        with: { path: listo, pattern: "{windows,android}", merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |

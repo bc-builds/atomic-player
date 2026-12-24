@@ -26,10 +26,12 @@ const bien = t => console.log('ok:', t), pulsa = (p, s) => p.evaluate(s => docum
 const suena = (p, d = 0) => p.waitForFunction(d => { const v = document.querySelector('#video'); return v.readyState >= 3 && !v.paused && !v.seeking && v.videoWidth && v.currentTime > d + .5; }, d);
 const boton = (p, t) => p.locator('#menu').getByText(t, { exact: true }).evaluate(e => e.click());
 
+mkdirSync('capturas', { recursive: true });
 let { app, p } = await abrir();
 try {
   assert.equal(await p.title(), 'Atomic Player');
-  await p.waitForFunction(() => document.querySelectorAll('#biblioteca .confoto').length === 5);
+  // las fotos se hacen solo de lo que se ve: hay que bajar
+  await p.waitForFunction(() => { const l = [...document.querySelectorAll('#biblioteca .casilla')]; l.find(x => !x.classList.contains('confoto') && !x.innerText.includes('rota'))?.scrollIntoView(); return l.filter(x => x.classList.contains('confoto')).length === 5; }, null, { polling: 500 });
   assert.equal(await p.locator('#biblioteca .casilla').count(), 6);
   bien('la biblioteca, con sus fotos');
   for (const [t, como] of [['Un vídeo bajado', 'app:/'], ['La Serie / T1 E1', 'blob:'], ['La vieja', 'blob:']]) {
@@ -62,6 +64,10 @@ try {
   await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 25; b.dispatchEvent(new Event('change')); });
   await suena(p, 25);
   bien('recoge otro vídeo estando abierta');
+} catch (e) {
+  await p.screenshot({ path: 'capturas/fallo.png' }).catch(() => {});
+  console.log(await p.evaluate(() => { const v = document.querySelector('#video'); return JSON.stringify({ alto: innerHeight, fotos: [...document.querySelectorAll('#biblioteca .casilla')].map(x => [x.innerText.split('\n')[0], x.classList.contains('confoto')]), dicho: document.querySelector('#dicho').innerText, aviso: document.querySelector('#aviso').innerText, t: v.currentTime, listo: v.readyState, error: v.error?.message, src: v.src }); }).catch(String));
+  throw e;
 } finally { await app.close(); }
 
 ({ app, p } = await abrir(join(c.pelis, 'La.Serie.S01E02.1080p.mkv')));

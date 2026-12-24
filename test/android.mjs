@@ -33,10 +33,11 @@ const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.e
 
 // ---- recién instalada y sin permiso ----
 adb('shell', `pm clear ${APP}`);
-adb('shell', 'settings put global hide_error_dialogs 1');   // que no salga nada del propio emulador por medio
+adb('shell', 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');   // que no salga nada del propio emulador por medio
 for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
+process.on('uncaughtExceptionMonitor', () => foto('fallo'));
 const [movil] = await _android.devices();
 // los de Playwright para mirar si algo se ve no van en un WebView viejo
 const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).innerText, s);
