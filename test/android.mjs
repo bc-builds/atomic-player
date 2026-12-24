@@ -15,8 +15,9 @@ const color = () => { writeFileSync(join(M, 'c.png'), captura()); return [...exe
 
 // ---- las muestras: el color cambia cada 20 segundos, para saber por dónde va la imagen ----
 const srt = (...f) => f.map(([a, b, t], i) => `${i + 1}\n00:00:${String(a).padStart(2, '0')},000 --> 00:00:${String(b).padStart(2, '0')},000\n${t}\n`).join('\n');
-writeFileSync(join(M, 'es.srt'), srt([0, 19, 'Hola, qué tal'], [20, 60, 'Ya son veinte']));
-writeFileSync(join(M, 'fr.srt'), srt([0, 60, 'Bonjour']));
+const cada2 = f => srt(...Array.from({ length: 29 }, (_, i) => [i * 2, i * 2 + 2, f(i * 2)]));   // frases cortas, como las de verdad
+writeFileSync(join(M, 'es.srt'), cada2(s => s < 20 ? 'Hola, qué tal' : 'Ya son veinte'));
+writeFileSync(join(M, 'fr.srt'), cada2(() => 'Bonjour'));
 const tramo = c => ['-f', 'lavfi', '-i', `color=${c}:s=320x180:r=12:d=20`], pista = f => ['-f', 'lavfi', '-i', `sine=${f}:d=60`];
 const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '24'];
 for (const n of [1, 2]) sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), ...pista(880), '-i', join(M, 'es.srt'), '-i', join(M, 'fr.srt'), '-filter_complex', '[0][1][2]concat=n=3[v]',
