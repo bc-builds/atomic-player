@@ -14,7 +14,7 @@ export interface Nueva { version: string; url: string; sha256: string }
 export interface Novedad { version: string; sola: boolean }
 interface Opciones {
   version: string; lista: string; carpeta: string;
-  pedir: (url: string, o?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+  pedir: (url: string, o?: { headers?: Record<string, string>; signal?: AbortSignal; cache?: 'no-store' }) => Promise<Response>;
   apuntar: (texto: string) => void;
   alHaber: (n: Novedad | null) => void;
   lanzar?: (exe: string, args: string[]) => void;
@@ -65,7 +65,7 @@ export class Actualizador {
   private avisar(n: Novedad | null) { this.hay = n; this.o.alHaber(n); }
 
   private async buscar(): Promise<Nueva | null> {
-    const r = await this.o.pedir(this.o.lista, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) });
+    const r = await this.o.pedir(this.o.lista, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000), cache: 'no-store' });
     if (!r.ok) throw Error(`GitHub contesta ${r.status}`);
     return elegir(await r.json(), this.o.version);
   }

@@ -258,6 +258,7 @@ class MainActivity : Activity() {
 
     private var pedido = 0L
     private fun permiso(n: Int) {
+        if (videos.permiso()) return responder(n) { true }
         esperar(PERMISO, n)
         pedido = System.currentTimeMillis()
         requestPermissions(videos.permisos, PERMISO)

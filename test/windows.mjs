@@ -74,6 +74,6 @@ try {
 try { await suena(p, 24); bien('se abre con un archivo y sigue donde ibas'); } finally { await app.close(); }
 
 // el instalador la apunta en «Abrir con»
-const clase = ps(`(Get-ChildItem HKCU:\\Software\\Classes -ErrorAction SilentlyContinue | Where-Object { (Get-Item "$($_.PSPath)\\shell\\open\\command" -ErrorAction SilentlyContinue).GetValue('') -like '*Atomic Player.exe*' }).PSChildName -join '|'`);
+const clase = ps(`(Get-ChildItem HKCU:\\Software\\Classes -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty "$($_.PSPath)\\shell\\open\\command" -ErrorAction SilentlyContinue).'(default)' -like '*Atomic Player.exe*' }).PSChildName -join '|'`);
 assert.ok(clase, 'Windows no sabe que abre vídeos');
 bien(`Windows sabe que abre vídeos (${clase})`);

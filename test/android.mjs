@@ -37,7 +37,11 @@ adb('shell', 'settings put global hide_error_dialogs 1; settings put secure imme
 for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
-process.on('uncaughtExceptionMonitor', () => foto('fallo'));
+process.on('uncaughtExceptionMonitor', () => {
+  foto('fallo');
+  writeFileSync(join(M, 'f.png'), captura());   // también en el registro, en pequeño
+  console.log('captura:', execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'f.png'), '-vf', 'scale=300:-2', '-q:v', '8', '-f', 'mjpeg', '-']).toString('base64'));
+});
 const [movil] = await _android.devices();
 // los de Playwright para mirar si algo se ve no van en un WebView viejo
 const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).innerText, s);
