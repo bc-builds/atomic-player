@@ -57,7 +57,7 @@ try {
 
   // doble clic en un vídeo con la app ya abierta
   execFileSync(APP, [join(c.pelis, 'La.Serie.S01E02.1080p.mkv')], { env: c.env, timeout: 30000 });
-  await p.waitForFunction(() => document.querySelector('#cabeza h2').innerText === 'La Serie / T1 E2');
+  await p.waitForFunction(() => document.querySelector('#cabeza h2').textContent === 'La Serie / T1 E2');
   await suena(p);
   await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 25; b.dispatchEvent(new Event('change')); });
   await suena(p, 25);

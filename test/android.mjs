@@ -36,15 +36,15 @@ adb('shell', `pm clear ${APP}`);
 adb('shell', 'settings put global hide_error_dialogs 1');   // que no salga nada del propio emulador por medio
 for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
-let p;
+let p, vista;
 const [movil] = await _android.devices();
 // los de Playwright para mirar si algo se ve no van en un WebView viejo
 const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).innerText, s);
-const abrir = async () => { adb('shell', `am start -W -n ${APP}/.MainActivity`); const p = await (await movil.webView({ pkg: APP }, { timeout: 120000 })).page(); p.on('console', m => { if (m.type() === 'error') console.log('consola:', m.text().slice(0, 300)); }); p.setDefaultTimeout(process.env.LENTO ? 180000 : 40000); await hay('body[data-listo]', p); return p; };
+const abrir = async () => { adb('shell', `am start -W -n ${APP}/.MainActivity`); vista = await movil.webView({ pkg: APP }, { timeout: 120000 }); const p = await vista.page(); p.on('console', m => { if (m.type() === 'error') console.log('consola:', m.text().slice(0, 300)); }); p.setDefaultTimeout(process.env.LENTO ? 180000 : 40000); await hay('body[data-listo]', p); return p; };
 p = await abrir();
 const bien = t => console.log('ok:', t);
 // un toque de los de JS: con la app dibujando un vídeo por software, los de Playwright esperan de más
-const pulsa = s => p.evaluate(s => document.querySelector(s).click(), s), dice = (s, t) => espera(([s, t]) => document.querySelector(s)?.innerText.includes(t), [s, t]);
+const pulsa = s => p.evaluate(s => document.querySelector(s).click(), s), dice = (s, t) => espera(([s, t]) => document.querySelector(s)?.textContent.includes(t), [s, t]);
 console.log('WebView', await p.evaluate(() => navigator.userAgent.match(/Chrome\/\d+/)[0]));
 await hay('#permiso:not([hidden])');
 assert.equal(await p.evaluate(() => !document.querySelector('#nuevo').hidden), false);
@@ -93,7 +93,9 @@ bien('atrás vuelve al inicio, con el vídeo en Seguir viendo');
 
 // ---- cerrarla del todo y seguir ----
 await p.waitForTimeout(1000);
+const cerrada = new Promise(ok => vista.once('close', ok));   // si no, se conecta a la que se acaba de cerrar
 adb('shell', `am force-stop ${APP}`);
+await cerrada;
 p = await abrir();
 await p.evaluate(() => document.querySelector('#seguir .dale').click());
 await hasta(44);
