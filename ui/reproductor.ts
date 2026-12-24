@@ -376,7 +376,7 @@ $('menus').addEventListener('click', e => {
 
 /** La foto de por donde pasas. Se piden de una en una y solo la última: así va al paso del dedo */
 const previas = new Map<number, string>();
-let pidiendo = false, quiere = -1;
+let pidiendo = false, quiere = -1, asomada = 0;
 function olvidarPrevias() { for (const u of previas.values()) if (u) URL.revokeObjectURL(u); previas.clear(); quiere = -1; $('punta').hidden = true; }
 function ensenarPrevia() { const u = previas.get(quiere), i = $('punta').querySelector('img')!; if (u === undefined) return; i.hidden = !u; if (u && i.src !== u) i.src = u; }
 async function pedirPrevia(t: number) {
@@ -386,7 +386,7 @@ async function pedirPrevia(t: number) {
   if (pidiendo) return;
   pidiendo = true;
   try {
-    await new Promise(r => setTimeout(r, 150));   // un toque suelto en la barra es para saltar: ahí la foto solo le quitaría sitio al vídeo
+    await new Promise(r => setTimeout(r, asomada + 150 - performance.now()));   // un toque suelto en la barra es para saltar: ahí la foto solo le quitaría sitio al vídeo
     while (x?.v === v && !$('punta').hidden && !previas.has(quiere)) {
       const n = quiere;
       let u = '';
@@ -401,7 +401,7 @@ async function pedirPrevia(t: number) {
 function asomarPunta(p: number) {
   const t = p * motor.dur, e = $('punta'), m = x?.v.marcas?.find(m => Math.abs(m.t - t) < motor.dur * .006);
   if (!x || !motor.dur) return;
-  e.hidden = false;
+  if (e.hidden) { e.hidden = false; asomada = performance.now(); }
   e.querySelector('span')!.textContent = m ? `${hora(m.t)} ${m.texto}` : hora(t);
   if (modo !== 'mini' && !esAudio(x.v)) void pedirPrevia(t);
   e.style.left = `clamp(0px, calc(${p * 100}% - ${e.offsetWidth / 2}px), calc(100% - ${e.offsetWidth}px))`;
