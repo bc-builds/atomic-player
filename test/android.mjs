@@ -13,6 +13,16 @@ const foto = n => { if (process.env.FOTOS) writeFileSync(join(process.env.FOTOS,
 /** El color de en medio de la pantalla */
 const color = () => { writeFileSync(join(M, 'c.png'), captura()); return [...execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'c.png'), '-vf', 'crop=8:8,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]; };
 
+/** El emulador va justo y a veces se cuelga su propio lanzador, con un cartel encima de todo. Se quita, salvo que la colgada sea esta app */
+const despejar = () => {
+  const cual = /Application Not Responding: ([\w.]+)/.exec(adb('shell', 'dumpsys window windows'))?.[1];
+  if (!cual) return false;
+  assert.notEqual(cual, APP, 'la app se ha colgado');
+  console.log('cartel del emulador, fuera:', cual);
+  adb('shell', `am force-stop ${cual}`);
+  return true;
+};
+
 // ---- las muestras: el color cambia cada 20 segundos, para saber por dónde va la imagen ----
 const srt = (...f) => f.map(([a, b, t], i) => `${i + 1}\n00:00:${String(a).padStart(2, '0')},000 --> 00:00:${String(b).padStart(2, '0')},000\n${t}\n`).join('\n');
 const cada2 = f => srt(...Array.from({ length: 29 }, (_, i) => [i * 2, i * 2 + 2, f(i * 2)]));   // frases cortas, como las de verdad
@@ -70,7 +80,8 @@ assert.equal(await p.evaluate(() => fetch('https://github.com/').then(r => r.sta
 // ---- un mkv con AC3 y todo dentro ----
 const casilla = t => p.evaluate(t => [...document.querySelectorAll('#biblioteca .dale')].find(b => b.innerText.includes(t)).click(), t);
 const hora = () => p.evaluate(() => Number(document.querySelector('#barra').value)), hasta = t => espera(t => Number(document.querySelector('#barra').value) >= t, t);
-const va = async (t, [r, g, b], que) => { let c; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { c = color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } assert.fail(`${que}: se ve ${c}`); };
+const mover = t => p.evaluate(t => { const b = document.querySelector('#barra'); b.value = t; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); }, t);
+const va = async (t, [r, g, b], que) => { let c; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } assert.fail(`${que}: se ve ${c}`); };
 await casilla('T1 E1');
 await hasta(1);
 await dice('#letra1', 'Hola, qué tal');   // hablan en inglés: los pone en español sin preguntar
@@ -85,13 +96,14 @@ foto('menu');
 await p.evaluate(() => document.querySelectorAll('#menu input[name=sub]')[2].click());
 await dice('#letra1', 'Bonjour');
 bien('cambia de audio y de subtítulos');
-await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 45; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); });
+await mover(45);
 await hasta(45.5);
 await va(45, [0, 0, 1], 'salta a otro sitio y la imagen es la de ese segundo');
 await pulsa('#dale');
 await espera(() => document.querySelector('#dale').dataset.parado === 'true');
 const parado = await hora(); await p.waitForTimeout(1500); assert.ok(Math.abs(await hora() - parado) < .3);
 bien('la pausa para');
+despejar();
 adb('shell', 'input keyevent BACK');   // primero cierra el menú; después, el vídeo
 await espera(() => document.querySelector('#menu').hidden && !document.querySelector('#cine').hidden);
 adb('shell', 'input keyevent BACK');
@@ -116,6 +128,7 @@ await hasta(1);
 bien('al acabar pasa al siguiente');
 
 // ---- la ventana pequeña ----
+despejar();
 await pulsa('#mini');
 await hay('body.pequeno');
 await p.waitForTimeout(1500); foto('pequeno');
