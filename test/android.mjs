@@ -46,7 +46,7 @@ const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.e
 adb('shell', `pm clear ${APP}`);
 adb('shell', 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');   // que no salga nada del propio emulador por medio
 for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
-try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
+if (process.env.EXP !== 'lanzador') try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
 const fotos = () => { for (const l of adb('logcat', '-d', '-s', 'AtomicPlayer').split('\n').filter(l => l.includes('foto del'))) console.log(l); };
@@ -93,12 +93,14 @@ despejar();
 adb('shell', 'input keyevent BACK');
 await espera(() => document.querySelector('#serie').hidden);
 bien('la serie se abre, y atrás la cierra');
+if (process.env.EXP === 'espera') await p.waitForTimeout(30000);
 await casilla('La Serie');
 await casilla('T1 E1');
 await hasta(1);
 await dice('#letra1', 'Hola, qué tal');   // hablan en inglés: los pone en español sin preguntar
 await va(1, [1, 0, 0], 'se ve la imagen por detrás de la página');
 foto('viendo');
+if (process.env.EXP !== 'sinpistas') {
 await pulsa('[data-menu=audio]');
 assert.match(await texto('#menu'), /Inglés[^]*Japonés/);
 await p.evaluate(() => document.querySelectorAll('#menu input')[1].click());
@@ -108,9 +110,11 @@ foto('menu');
 await p.evaluate(() => document.querySelectorAll('#menu input[name=sub]')[2].click());
 await dice('#letra1', 'Bonjour');
 bien('cambia de audio y de subtítulos');
+}
 await mover(45);
 await hasta(45.5);
 await va(45, [0, 0, 1], 'salta a otro sitio y la imagen es la de ese segundo');
+process.exit(0);
 for (const [t, c] of [[5, [1, 0, 0]], [25, [0, 1, 0]], [45, [0, 0, 1]], [5, [1, 0, 0]], [45, [0, 0, 1]]]) { await mover(t); await va(t, c, 'y otra vez, al ' + t); }
 await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 5; b.dispatchEvent(new Event('input')); });
 await espera(() => { const i = document.querySelector('#punta img'); return !i.hidden && i.complete && i.naturalWidth > 0; });

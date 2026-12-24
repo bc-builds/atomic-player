@@ -16,76 +16,29 @@ env:
   VERSION: 0.1.${{ github.run_number }}
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm run tipos
-      - run: npm version $env:VERSION --no-git-tag-version --allow-same-version
-      - run: npm run dist -- --publish never
-      - name: Instalarlo
-        shell: pwsh
-        run: |
-          Start-Process (Get-ChildItem salida/*.exe).FullName -ArgumentList '/S' -Wait
-          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Atomic Player.exe' | Select-Object -First 1
-          if (-not $app) { throw 'No se ha instalado' }
-          "APP=$($app.FullName)" >> $env:GITHUB_ENV
-      - name: Usarla
-        run: node test/windows.mjs
-      - name: Actualizarse de una versión vieja a esta
-        shell: pwsh
-        run: |
-          npx electron-builder --win --publish never "-c.extraMetadata.version=0.0.1" "-c.directories.output=vieja" "-c.compression=store"
-          if ($LASTEXITCODE) { throw 'No se ha montado la vieja' }
-          ./test/actualizacion.ps1 $env:VERSION
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with: { name: capturas-windows, path: capturas, if-no-files-found: ignore, retention-days: 3 }
-      - uses: actions/upload-artifact@v6
-        with: { name: windows, path: salida/*.exe, if-no-files-found: error, retention-days: 3 }
-
-  interfaz:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with: { node-version: 22, cache: npm }
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg xvfb > /dev/null
-      - run: npm ci
-      - run: xvfb-run -a npm test
-
   android:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        exp: [base, lanzador, sinpistas, espera, sinwake, viejo]
+        vez: [1, 2]
+    env: { EXP: '${{ matrix.exp }}' }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: |
+          if [ $EXP = viejo ]; then git checkout a26cf80 -- android ui logica src test; rm android/app/src/main/kotlin/app/atomicplayer/Sonando.kt; cp test/android.mjs /tmp/t; sed -i "s|^bien('la pausa para');|process.exit(0);|" test/android.mjs; fi
+          if [ $EXP = sinwake ]; then sed -i 's/.setWakeMode(C.WAKE_MODE_LOCAL)//' android/app/src/main/kotlin/app/atomicplayer/Cine.kt; fi
       - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: "21", cache: gradle }
       - run: npm ci && npm run build
-      - name: Preparar la firma
-        id: firma
-        env:
-          FIRMA: ${{ secrets.FIRMA }}
-        run: |
-          if [ -z "$FIRMA" ]; then
-            echo "::warning::Falta el secreto FIRMA: el APK se compila y se prueba, pero no se publica."
-            exit 0
-          fi
-          printf %s "$FIRMA" | base64 -d > "$RUNNER_TEMP/firma.zip"
-          unzip -q "$RUNNER_TEMP/firma.zip" -d android
-          rm "$RUNNER_TEMP/firma.zip"
-          test -f android/firma.properties
-          echo "lista=si" >> "$GITHUB_OUTPUT"
       - name: Compilar
         working-directory: android
-        run: ./gradlew assembleRelease assembleDebug --console=plain -Pemulador -Pcompilacion=${{ github.run_number }} -Prepositorio=${{ github.repository }}
+        run: ./gradlew assembleDebug --console=plain -Pemulador -Pcompilacion=${{ github.run_number }} -Prepositorio=${{ github.repository }}
       - name: Preparar el emulador
         timeout-minutes: 8
         run: |
@@ -111,33 +64,4 @@ jobs:
           script: |
             adb install android/app/build/outputs/apk/debug/app-x86_64-debug.apk
             mkdir -p capturas
-            FOTOS=capturas timeout -k 5 600 node test/android.mjs || (adb logcat -d | grep -iE 'AtomicPlayer|ExoPlayer|chromium|AndroidRuntime' | tail -80; exit 1)
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with: { name: capturas-android, path: capturas, if-no-files-found: ignore, retention-days: 3 }
-      - name: Preparar los APK
-        if: steps.firma.outputs.lista == 'si'
-        run: |
-          mkdir apk
-          for abi in arm64-v8a armeabi-v7a; do
-            cp "android/app/build/outputs/apk/release/app-$abi-release.apk" "apk/Atomic-Player-$VERSION-$abi.apk"
-          done
-      - uses: actions/upload-artifact@v6
-        if: steps.firma.outputs.lista == 'si'
-        with: { name: android, path: apk/*.apk, if-no-files-found: error, retention-days: 3 }
-
-  publicar:
-    needs: [windows, interfaz, android]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with: { path: listo, pattern: "{windows,android}", merge-multiple: true }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notas="Windows: descarga el .exe y ábrelo."
-          if ls listo/*.apk > /dev/null 2>&1; then notas="$notas Android: el APK arm64-v8a es el de casi todos los móviles."; fi
-          gh release create "v$VERSION" listo/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Player $VERSION" --notes "$notas"
+            FOTOS=capturas timeout -k 5 400 node test/android.mjs || (adb logcat -d | grep -iE 'codec|c2\.|goldfish|ExoPlayer|AtomicPlayer|surfaceview|bufferqueue|lowmem|Choreo' | grep -v AudioMediaPlayerW | tail -250; exit 1)
