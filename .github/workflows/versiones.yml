@@ -87,10 +87,13 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease assembleDebug --console=plain -Pemulador -Pcompilacion=${{ github.run_number }} -Prepositorio=${{ github.repository }}
       - name: Preparar el emulador
+        timeout-minutes: 8
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get install -y -q ffmpeg > /dev/null
+          # a veces el servidor de paquetes se queda colgado: se corta y se vuelve a probar
+          for i in 1 2 3; do sudo timeout -k 5 100 apt-get -o Acquire::http::Timeout=20 -o DPkg::Lock::Timeout=60 install -y -q ffmpeg > /dev/null && break; sudo dpkg --configure -a; sudo apt-get update -q > /dev/null || true; done
+          ffmpeg -version | head -1
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell   # hace falta sitio
           sudo udevadm settle; ls -l /dev/kvm; df -h / | tail -1
       - name: Probarlo en un emulador
