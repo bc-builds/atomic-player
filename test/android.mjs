@@ -108,6 +108,7 @@ foto('menu');
 await p.evaluate(() => document.querySelectorAll('#menu input[name=sub]')[2].click());
 await dice('#letra1', 'Bonjour');
 bien('cambia de audio y de subtítulos');
+await pulsa('[data-menu=subs]');   // abierto llega hasta el centro, que es donde se mira la imagen
 await mover(45);
 await hasta(45.5);
 await va(45, [0, 0, 1], 'salta a otro sitio y la imagen es la de ese segundo');
@@ -120,13 +121,14 @@ bien('la barra enseña la imagen de ese momento');
 await va(48, [0, 0, 1], 'y mientras, el vídeo sigue');
 await mover(25); await va(25, [0, 1, 0], 'y al soltar salta sin atascarse');
 assert.equal(await texto('#cabeza h2').then(t => t.includes('T1 E1')), true, 'se ha pasado de episodio');
-await mover(45); await hasta(45.5);
+await mover(45); await va(45, [0, 0, 1], 'y vuelve');
 await pulsa('#dale');
 await espera(() => document.querySelector('#dale').dataset.parado === 'true');
 const parado = await hora(); await p.waitForTimeout(1500); assert.ok(Math.abs(await hora() - parado) < .3);
 bien('la pausa para');
 fotos();
 despejar();
+await pulsa('[data-menu=subs]');
 adb('shell', 'input keyevent BACK');   // primero cierra el menú; después, el vídeo
 await espera(() => document.querySelector('#menu').hidden && !document.querySelector('#cine').hidden);
 adb('shell', 'input keyevent BACK');
