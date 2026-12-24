@@ -68,7 +68,14 @@ class Letras(private val ctx: Context, private val sigue: () -> Boolean) {
         return ParcelFileDescriptor.AutoCloseInputStream(f).use { e ->
             val canal = e.channel
             val largo = canal.size()
-            val lector = DataReader { b, de, n -> e.read(b, de, n) }
+            // de medio mega en medio mega: el que abre los vídeos pide de byte en byte, y cada viaje al disco cuesta
+            val tengo = ByteArray(512 * 1024)
+            var va = 0
+            var hay = 0
+            val lector = DataReader { b, de, n ->
+                if (va >= hay) { hay = e.read(tengo); va = 0 }
+                if (hay <= 0) C.RESULT_END_OF_INPUT else minOf(n, hay - va).also { tengo.copyInto(b, de, va, va + it); va += it }
+            }
             var entra = DefaultExtractorInput(lector, 0, largo)
             val abre = DefaultExtractorsFactory().createExtractors(uri, emptyMap()).firstOrNull { try { it.sniff(entra) } catch (x: EOFException) { false } finally { entra.resetPeekPosition() } } ?: throw Aviso(NO)
             val junta = Junta()
@@ -85,7 +92,7 @@ class Letras(private val ctx: Context, private val sigue: () -> Boolean) {
                     if (!sigue()) throw InterruptedIOException()
                     when (abre.read(entra, sitio)) {
                         Extractor.RESULT_END_OF_INPUT -> break
-                        Extractor.RESULT_SEEK -> { canal.position(sitio.position); entra = DefaultExtractorInput(lector, sitio.position, largo) }
+                        Extractor.RESULT_SEEK -> { canal.position(sitio.position); va = 0; hay = 0; entra = DefaultExtractorInput(lector, sitio.position, largo) }
                     }
                 }
             } catch (x: IOException) {
