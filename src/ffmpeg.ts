@@ -40,11 +40,11 @@ export function fotograma(ruta: string, t: number): Promise<Buffer> {
 
 let sonando: ChildProcess | null = null;
 /** El vídeo desde un segundo, en trozos de mp4 que Chromium entiende. Los tiempos son los del archivo, no empiezan de cero */
-export function flujo(ruta: string, desde: number, audio: number, copia: boolean): ReadableStream {
+export function flujo(ruta: string, desde: number, audio: number, copia: boolean, video: boolean): ReadableStream {
   sonando?.kill('SIGKILL');   // solo se ve un vídeo a la vez
   const imagen = copia ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-g', '50', '-vf', "scale='min(1920,iw)':-2"];
-  const p = sonando = lanzar(['-v', 'error', '-copyts', '-start_at_zero', ...(desde > 0 ? ['-ss', String(desde)] : []), '-i', ruta, '-map', '0:v:0', '-map', `0:a:${audio}?`, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    ...imagen, '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
+  const p = sonando = lanzar(['-v', 'error', '-copyts', '-start_at_zero', ...(desde > 0 ? ['-ss', String(desde)] : []), '-i', ruta, ...(video ? ['-map', '0:v:0'] : []), '-map', `0:a:${audio}?`, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    ...(video ? imagen : ['-vn']), '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof+frag_discont+negative_cts_offsets', '-frag_duration', '2000000', '-f', 'mp4', 'pipe:1']);
   p.stderr!.on('data', d => console.error('ffmpeg:', String(d).slice(0, 300)));
   p.stdout!.on('close', () => p.kill('SIGKILL'));   // la interfaz ha dejado de leer

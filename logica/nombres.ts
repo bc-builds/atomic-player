@@ -4,6 +4,8 @@ export interface Titulo { titulo: string; temporada?: number; episodio?: number;
 export const sinExtension = (n: string) => n.replace(/\.[a-z0-9]{2,4}$/i, '');
 export const extension = (n: string) => /\.([a-z0-9]{2,4})$/i.exec(n)?.[1].toLowerCase() ?? '';
 export const VIDEOS = ['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'wmv', 'flv', 'mpg', 'mpeg', 'm2ts', 'mts', 'ts', 'ogv', '3gp'];
+export const AUDIOS = ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'oga', 'opus', 'aac', 'wma', 'aiff', 'aif', 'm4b', 'mka', 'amr'];
+export const esAudio = (v: { nombre: string }) => AUDIOS.includes(extension(v.nombre));
 export const SUBS = ['srt', 'vtt', 'ass', 'ssa'];
 export const normal = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -31,10 +33,15 @@ export function leerNombre(nombre: string): Titulo {
   return r;
 }
 export const capitulo = (t: Titulo) => t.episodio === undefined ? '' : `T${t.temporada} E${t.episodio}`;
-export const nombreDe = (v: Video) => { if (v.titulo) return v.titulo; const t = leerNombre(v.nombre); return [t.titulo, capitulo(t)].filter(Boolean).join(' / '); };
+export const nombreDe = (v: Video) => { if (v.titulo) return v.titulo; if (esAudio(v)) return sinExtension(v.nombre); const t = leerNombre(v.nombre); return [t.titulo, capitulo(t)].filter(Boolean).join(' / '); };
 
-/** El episodio que va después, si está */
+/** Lo que va después, si está: el episodio que toca o, en los audios, el siguiente de su carpeta */
 export function siguiente(v: Video, todos: Video[]): Video | null {
+  if (esAudio(v)) {
+    const yo = todos.find(x => x.id === v.id) ?? v, disco = todos.filter(x => esAudio(x) && x.carpeta === yo.carpeta && x.origen === yo.origen).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+    const i = disco.indexOf(yo);
+    return i < 0 ? null : disco[i + 1] ?? null;
+  }
   const t = leerNombre(v.nombre);
   if (t.episodio === undefined) return null;
   const orden = (x: Titulo) => x.temporada! * 1000 + x.episodio!, mio = orden(t);
@@ -48,7 +55,7 @@ export function siguiente(v: Video, todos: Video[]): Video | null {
 /** Una serie con todos sus episodios, en orden */
 export interface Serie { clave: string; titulo: string; videos: Video[] }
 /** «La Serie» y «la.serie» son la misma. '' si el vídeo no es un episodio */
-export const claveSerie = (v: Video) => { const t = leerNombre(v.nombre); return v.titulo || t.episodio === undefined ? '' : normal(t.titulo); };
+export const claveSerie = (v: Video) => { const t = leerNombre(v.nombre); return v.titulo || esAudio(v) || t.episodio === undefined ? '' : normal(t.titulo); };
 /** Junta los episodios de cada serie en el sitio del primero que salga. Uno suelto se queda suelto */
 export function agrupar(videos: Video[]): (Video | Serie)[] {
   const series = new Map<string, Serie>(), salen: (Video | Serie)[] = [];

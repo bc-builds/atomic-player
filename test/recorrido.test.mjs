@@ -34,9 +34,10 @@ const llega = async (id, ms = 5000) => { for (let i = 0; i < ms / 100; i++) { if
 
 test('la biblioteca junta lo de todas las apps', async () => {
   const n = await p.locator('#biblioteca .casilla h3').allTextContents();
-  assert.deepEqual([...n].sort(), ['Jinx / victoria / 8-2-10', 'La Serie', 'La vieja', 'Un vídeo bajado #1', 'rota']);
-  assert.deepEqual(await p.locator('#origenes span').allTextContents(), ['Todo 6', 'Download 1', 'Elo 1', 'Vídeos 4']);
-  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 4);
+  assert.deepEqual([...n].slice(-3).sort(), ['1 - Primera', '10 - Última', '2 - Segunda']);   // los audios, detrás de los vídeos
+  assert.deepEqual([...n].slice(0, -3).sort(), ['Jinx / victoria / 8-2-10', 'La Serie', 'La vieja', 'Un vídeo bajado #1', 'rota']);
+  assert.deepEqual(await p.locator('#origenes span').allTextContents(), ['Todo 9', 'Audios 3', 'Download 1', 'Elo 1', 'Vídeos 4', 'Música 3']);
+  await espera(() => document.querySelectorAll('#biblioteca .confoto').length >= 4);
   assert.match(await p.locator('#biblioteca .serie').textContent(), /La Serie2 episodiosLog: viendo, vas por T1 E1, le pusiste un 8/);
   await foto('inicio');
   await serie();
@@ -46,13 +47,40 @@ test('la biblioteca junta lo de todas las apps', async () => {
   assert.match(await p.locator('#biblioteca .casilla', { hasText: 'T1 E11' }).textContent(), /1:00 .*Log: viendo/);
   await foto('serie');
   await p.keyboard.press('Escape');
-  assert.equal(await p.locator('#biblioteca .casilla').count(), 5);
+  assert.equal(await p.locator('#biblioteca .casilla').count(), 8);
   await p.locator('#busca').fill('víeja');
   assert.equal(await p.locator('#biblioteca .casilla').count(), 1);
   await p.locator('#busca').fill('');
   await pulsar('#origenes', 'Elo 1');
   assert.equal(await p.locator('#biblioteca .casilla').count(), 1);
-  await pulsar('#origenes', 'Todo 6');
+  await pulsar('#origenes', 'Audios 3');
+  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 3);
+  await p.evaluate(() => document.querySelector('#biblioteca').scrollIntoView());
+  await foto('audios');
+  await pulsar('#origenes', 'Todo 9');
+});
+const oye = (desde = 0) => espera(d => { const v = document.querySelector('#video'); return v.readyState >= 3 && !v.paused && !v.seeking && v.currentTime > d + .3; }, desde);
+test('la música: carátula, la siguiente sola y lo que Chromium no entiende', async () => {
+  await p.locator('#biblioteca .dale', { hasText: '1 - Primera' }).evaluate(e => e.click());
+  await oye();
+  assert.equal((await video()).src, 'app:/');
+  await espera(() => { const i = document.querySelector('#portada img'); return !i.hidden && i.naturalWidth === 480; });
+  assert.equal(await p.locator('#portada p').textContent(), '1 - Primera');
+  await foto('musica');
+  await ir(19); await espera(() => document.querySelector('#cabeza h2').textContent === '2 - Segunda');
+  await oye();
+  await espera(() => { const i = document.querySelector('#portada img'); return !i.hidden && i.naturalWidth === 480 && i.naturalHeight === 270; });
+  await foto('musica-onda');
+  await p.keyboard.press('i'); await p.waitForTimeout(500); await foto('musica-mini'); await p.keyboard.press('Escape');
+  await ir(8); await oye(8);
+  await p.keyboard.press('n');
+  await espera(() => document.querySelector('#cabeza h2').textContent === '10 - Última');
+  await oye();
+  assert.equal((await video()).src, 'blob:');
+  await ir(12); await oye(12);
+  assert.ok(await p.locator('#otro').isHidden());
+  await volver();
+  assert.ok(await p.locator('#seguir').isHidden());   // las canciones no se quedan a medias
 });
 test('un mp4 normal va directo y se puede mover', async () => {
   await ver('Un vídeo bajado');

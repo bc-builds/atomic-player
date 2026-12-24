@@ -31,12 +31,19 @@ let { app, p } = await abrir();
 try {
   assert.equal(await p.title(), 'Atomic Player');
   // las fotos se hacen solo de lo que se ve: hay que bajar
-  await p.waitForFunction(() => { const l = [...document.querySelectorAll('#biblioteca .casilla')]; l.find(x => !x.classList.contains('confoto') && !x.innerText.includes('rota'))?.scrollIntoView(); return l.filter(x => x.classList.contains('confoto')).length === 4; }, null, { polling: 500 });
-  assert.equal(await p.locator('#biblioteca .casilla').count(), 5);
+  await p.waitForFunction(() => { const l = [...document.querySelectorAll('#biblioteca .casilla')]; l.find(x => !x.classList.contains('confoto') && !x.innerText.includes('rota'))?.scrollIntoView(); return l.filter(x => x.classList.contains('confoto')).length === 7; }, null, { polling: 500 });
+  assert.equal(await p.locator('#biblioteca .casilla').count(), 8);
   await p.locator('#biblioteca .serie .dale').evaluate(e => e.click());
   await p.waitForFunction(() => document.querySelectorAll('#biblioteca .confoto').length === 2, null, { polling: 500 });
   await p.locator('#serie button').first().evaluate(e => e.click());
   bien('la biblioteca, con sus fotos');
+  await p.locator('#biblioteca .dale', { hasText: '1 - Primera' }).evaluate(e => e.click());
+  for (const t of ['1 - Primera', '2 - Segunda', '10 - Última']) {
+    await p.waitForFunction(t => { const v = document.querySelector('#video'); return document.querySelector('#cabeza h2').textContent === t && v.readyState >= 3 && !v.paused && v.currentTime > .5; }, t);
+    await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 19; b.dispatchEvent(new Event('change')); });
+  }
+  await pulsa(p, '#volver');
+  bien('la música, una detrás de otra');
   for (const [t, como] of [['Un vídeo bajado', 'app:/'], ['La Serie / T1 E1', 'blob:'], ['La vieja', 'blob:']]) {
     await p.evaluate(e => { const s = document.querySelector('#serie'); if (e && s.hidden) document.querySelector('.serie .dale').click(); if (!e && !s.hidden) s.querySelector('button').click(); }, /E\d/.test(t));
     await p.locator('#biblioteca .dale', { hasText: t }).evaluate(e => e.click());

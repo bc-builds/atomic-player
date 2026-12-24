@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -30,41 +31,48 @@ class Videos(private val ctx: Context) {
 
     val permisos: Array<String>
         get() = when {
-            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED, Manifest.permission.READ_MEDIA_AUDIO)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-    fun permiso() = permisos.any { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    private fun dado(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    fun permiso() = permisos.any { it != Manifest.permission.READ_MEDIA_AUDIO && dado(it) }
+    /** Desde Android 13 la música se pide aparte */
+    fun permisoAudios() = dado(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)
 
-    private fun origen(ruta: String) = when {
+    private fun origen(ruta: String, audio: Boolean) = when {
         ruta.startsWith("Download/Atomic Download") -> "download"
         ruta.startsWith("Download/Atomic Convert") -> "convert"
-        ruta.startsWith("Movies/Atomic Send") -> "send"
+        ruta.contains("/Atomic Send") -> "send"
         ruta.startsWith("Download/") -> "descargas"
+        audio -> "musica"
         else -> "videos"
     }
 
     fun todos(): JSONArray {
         val salen = JSONArray()
-        if (!permiso()) return salen
-        val c = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        if (permiso()) sumar(salen, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "m", "_size > 0")
+        // sin tonos ni notas de voz de los chats
+        if (permisoAudios()) sumar(salen, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "a", "_size > 0 AND (is_music != 0 OR relative_path LIKE 'Download/%')")
+        return salen
+    }
+    private fun sumar(salen: JSONArray, c: Uri, letra: String, cuales: String) {
         val campos = arrayOf("_id", "_display_name", "_size", "date_modified", "relative_path", "duration")
-        cr.query(c, campos, "_size > 0", null, "date_modified DESC")?.use {
+        cr.query(c, campos, cuales, null, "date_modified DESC")?.use {
             while (it.moveToNext()) {
-                val id = "m" + it.getLong(0)
+                val id = letra + it.getLong(0)
                 val ruta = it.getString(4).orEmpty()
                 uris[id] = ContentUris.withAppendedId(c, it.getLong(0))
                 salen.put(JSONObject().put("id", id).put("nombre", it.getString(1) ?: continue).put("bytes", it.getLong(2)).put("fecha", it.getLong(3) * 1000)
-                    .put("carpeta", ruta.trimEnd('/').substringAfterLast('/')).put("origen", origen(ruta)).put("dur", it.getLong(5) / 1000.0))
+                    .put("carpeta", ruta.trimEnd('/').substringAfterLast('/')).put("origen", origen(ruta, letra == "a")).put("dur", it.getLong(5) / 1000.0))
             }
         }
-        return salen
     }
 
     /** Uno que llega de fuera. Si es de la galería lleva el mismo número que en la biblioteca */
     fun registrar(uri: Uri): JSONObject {
         val deMedia = uri.lastPathSegment?.takeIf { uri.authority == MediaStore.AUTHORITY && it.all(Char::isDigit) }
-        val id = if (deMedia != null) "m$deMedia" else "x" + Integer.toHexString(uri.toString().hashCode())
+        val id = if (deMedia != null) (if ("audio" in uri.pathSegments) "a" else "m") + deMedia else "x" + Integer.toHexString(uri.toString().hashCode())
         var nombre = uri.lastPathSegment?.substringAfterLast('/') ?: "vídeo"
         var bytes = 0L
         if (uri.scheme == "content") cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
@@ -76,8 +84,8 @@ class Videos(private val ctx: Context) {
 
     fun foto(id: String): ByteArray {
         val u = uri(id)
-        val b = if (id[0] == 'm') cr.loadThumbnail(u, Size(480, 480), null) else MediaMetadataRetriever().run {
-            try { setDataSource(ctx, u); getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480) } finally { release() }
+        val b = if (id[0] != 'x') cr.loadThumbnail(u, Size(480, 480), null) else MediaMetadataRetriever().run {
+            try { setDataSource(ctx, u); embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480) } finally { release() }
         } ?: throw IOException("sin foto")
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }

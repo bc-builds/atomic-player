@@ -2,12 +2,14 @@
 
 # Atomic Player
 
-Reproductor de vídeo personal, conectado con las demás apps Atomic. No se sube nada a ningún sitio.
+Reproductor de vídeo y música personal, conectado con las demás apps Atomic. No se sube nada a ningún sitio.
 La misma interfaz sirve para el **ordenador** (Electron) y para **Android** (APK en `android/`).
 
 - **Biblioteca sola:** junta tus vídeos y lo que dejan las otras apps Atomic, con filtros por origen y buscador.
 - **Sigue donde ibas**, aunque lo cambies de carpeta, y al acabar un episodio pasa al siguiente.
 - **Abre casi todo:** mp4, mkv, webm, mov, avi, wmv, flv, mpg, ts… Lo que el aparato no entiende se convierte al vuelo, sin esperar.
+- **Música y audios:** mp3, m4a, flac, wav, ogg, wma… Al acabar uno pone el siguiente de su carpeta y, en el móvil, sigue con la pantalla apagada.
+- **Series juntas,** la imagen de cada momento al pasar por la barra, y la intro se marca una vez y se salta en toda la serie.
 - **Subtítulos** de dentro o de fuera (srt, vtt, ass), dos a la vez si quieres, y se pueden adelantar o retrasar.
 - **Mini:** una ventana pequeña encima de todo, en el ordenador y en el móvil.
 

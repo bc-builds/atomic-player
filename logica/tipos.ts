@@ -1,7 +1,7 @@
 /** De dónde ha salido un vídeo. Los de las demás apps Atomic se reconocen por su carpeta */
-export const ORIGENES = ['download', 'elo', 'send', 'convert', 'sub', 'videos', 'descargas', 'carpeta'] as const;
+export const ORIGENES = ['download', 'elo', 'send', 'convert', 'sub', 'videos', 'musica', 'descargas', 'carpeta'] as const;
 export type Origen = typeof ORIGENES[number];
-export const ORIGEN: Record<Origen, string> = { download: 'Download', elo: 'Elo', send: 'Send', convert: 'Convert', sub: 'Sub', videos: 'Vídeos', descargas: 'Descargas', carpeta: 'Mis carpetas' };
+export const ORIGEN: Record<Origen, string> = { download: 'Download', elo: 'Elo', send: 'Send', convert: 'Convert', sub: 'Sub', videos: 'Vídeos', musica: 'Música', descargas: 'Descargas', carpeta: 'Mis carpetas' };
 
 /** Un momento señalado: tus notas y tus fallos de Atomic Elo */
 export interface Marca { t: number; texto: string }

@@ -33,6 +33,7 @@ const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 
 for (const n of [1, 2]) sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), ...pista(880), '-i', join(M, 'es.srt'), '-i', join(M, 'fr.srt'), '-filter_complex', '[0][1][2]concat=n=3[v]',
   '-map', '[v]', '-map', '3', '-map', '4', '-map', '5', '-map', '6', ...h264, '-c:a', 'ac3', '-c:s', 'srt', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn', '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=fra', join(M, `La.Serie.S01E0${n}.mkv`));
 sh('ffmpeg', '-v', 'error', ...tramo('blue'), ...pista(440), '-shortest', ...h264, '-c:a', 'aac', join(M, 'bajado.mp4'));
+for (const [n, hz] of [['1 - Uno', 440], ['2 - Dos', 880]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', `sine=${hz}:d=30`, '-c:a', 'mp3', join(M, n + '.mp3'));
 writeFileSync(join(M, 'rota.mp4'), 'esto no es un video');
 
 // hace de GitHub: la más nueva solo trae el instalador de Windows, así que toca la otra
@@ -44,7 +45,8 @@ const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.e
 // ---- recién instalada y sin permiso ----
 adb('shell', `pm clear ${APP}`);
 adb('shell', 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');   // que no salga nada del propio emulador por medio
-for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
+for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
+try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
 process.on('uncaughtExceptionMonitor', () => {
@@ -66,10 +68,11 @@ assert.equal(await p.evaluate(() => !document.querySelector('#nuevo').hidden), f
 foto('sin-permiso');
 bien('sin permiso lo pide, y recién instalada no cuenta novedades');
 adb('shell', `pm grant ${APP} android.permission.${Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33 ? 'READ_MEDIA_VIDEO' : 'READ_EXTERNAL_STORAGE'}`);
+if (Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33) adb('shell', `pm grant ${APP} android.permission.READ_MEDIA_AUDIO`);
 await pulsa('#permiso button');
-await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 3);
+await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 5);
 const origenes = await texto('#origenes');
-assert.match(origenes, /Todo 4/); assert.match(origenes, /Download 1/);
+assert.match(origenes, /Todo 6/); assert.match(origenes, /Audios 2/); assert.match(origenes, /Download 1/);
 await hay('#biblioteca .casilla.confoto');
 await p.evaluate(() => document.querySelector('#biblioteca').scrollIntoView()); foto('biblioteca');
 bien('la biblioteca, con fotos y lo de Atomic Download aparte');
@@ -84,6 +87,7 @@ const mover = t => p.evaluate(t => { const b = document.querySelector('#barra');
 const va = async (t, [r, g, b], que) => { let c; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } assert.fail(`${que}: se ve ${c}`); };
 await casilla('La Serie');
 await dice('#serie h3', 'La Serie');
+despejar();
 adb('shell', 'input keyevent BACK');
 await espera(() => document.querySelector('#serie').hidden);
 bien('la serie se abre, y atrás la cierra');
@@ -161,6 +165,27 @@ await casilla('rota');
 await dice('#dicho', 'No puedo con este vídeo');
 bien('uno roto lo dice');
 await pulsa('#volver');
+
+// ---- la música, con la pantalla apagada ----
+await casilla('1 - Uno');
+await hasta(1);
+assert.equal(await texto('#portada p'), '1 - Uno');
+await p.waitForTimeout(1000); foto('musica');
+adb('shell', 'input keyevent SLEEP');
+await p.waitForTimeout(6000);
+assert.match(adb('shell', 'dumpsys power'), /mWakefulness=(Asleep|Dozing)/);
+const dormido = await hora(); assert.ok(dormido > 5, 'dormido va por ' + dormido);
+bien('un audio sigue sonando con la pantalla apagada');
+assert.match(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
+await dice('#cabeza h2', '2 - Dos');   // sola, sin tocar nada
+await hasta(6);
+assert.match(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
+bien('y al acabar pone la siguiente, aún apagada');
+adb('shell', 'input keyevent WAKEUP'); adb('shell', 'wm dismiss-keyguard');
+await pulsa('#volver');
+await p.waitForTimeout(7000);
+assert.doesNotMatch(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
+bien('al cerrarla se quita el aviso');
 await movil.close();
 github.close();
 console.log('TODO BIEN');

@@ -68,6 +68,26 @@
           ],
           "name": "Vídeo de Atomic Player",
           "description": "Vídeo"
+        },
+        {
+          "ext": [
+            "mp3",
+            "m4a",
+            "wav",
+            "flac",
+            "ogg",
+            "oga",
+            "opus",
+            "aac",
+            "wma",
+            "aiff",
+            "aif",
+            "m4b",
+            "mka",
+            "amr"
+          ],
+          "name": "Audio de Atomic Player",
+          "description": "Audio"
         }
       ]
     },

@@ -5,7 +5,7 @@ import { isAbsolute, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { leerFfmpeg, type Dentro } from '../logica/mirar';
-import { extension, SUBS, VIDEOS } from '../logica/nombres';
+import { AUDIOS, extension, SUBS, VIDEOS } from '../logica/nombres';
 import { aTexto } from '../logica/subtitulos';
 import { APPS, type AppId, type Video } from '../logica/tipos';
 import { Actualizador, LISTA } from './actualizar';
@@ -21,10 +21,11 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 app.commandLine.appendSwitch('disable-component-update');   // Chromium no baja nada por su cuenta
 app.setAppUserModelId('app.atomicplayer');
 if (process.env.ATOMIC_PLAYER_DATOS) app.setPath('userData', process.env.ATOMIC_PLAYER_DATOS);
-if (process.env.ATOMIC_PLAYER_CASA) for (const [k, d] of [['downloads', 'Descargas'], ['videos', 'Videos'], ['appData', 'Datos']] as const) app.setPath(k, join(process.env.ATOMIC_PLAYER_CASA, d));
+if (process.env.ATOMIC_PLAYER_CASA) for (const [k, d] of [['downloads', 'Descargas'], ['videos', 'Videos'], ['music', 'Musica'], ['appData', 'Datos']] as const) app.setPath(k, join(process.env.ATOMIC_PLAYER_CASA, d));
 
+const TODOS = [...VIDEOS, ...AUDIOS];
 // Doble clic en un vídeo con la app ya abierta: el archivo se le pasa a la que hay
-const esArchivo = (r: string) => { try { return isAbsolute(r) && VIDEOS.includes(extension(r)) && statSync(r).isFile(); } catch { return false; } };
+const esArchivo = (r: string) => { try { return isAbsolute(r) && TODOS.includes(extension(r)) && statSync(r).isFile(); } catch { return false; } };
 const llegados = process.argv.slice(1).filter(esArchivo);
 if (!app.requestSingleInstanceLock({ llegados })) app.exit();
 let avisar: NodeJS.Timeout | undefined;
@@ -60,7 +61,9 @@ async function mirar(id: string): Promise<Dentro> {
   const f = await firma(id), ya = dentro.get(id);
   if (ya?.firma === f) return ya.x;
   const x = leerFfmpeg(await contar(ruta(id)));
-  if (!x.video) throw new Aviso('No encuentro imagen en este archivo. Puede que esté dañado o a medio bajar.');
+  const audio = AUDIOS.includes(extension(ruta(id)));
+  if (audio && !x.audios.length) throw new Aviso('No encuentro sonido en este archivo. Puede que esté dañado o a medio bajar.');
+  if (!x.video && !audio) throw new Aviso('No encuentro imagen en este archivo. Puede que esté dañado o a medio bajar.');
   dentro.set(id, { firma: f, x });
   return x;
 }
@@ -81,7 +84,13 @@ async function foto(id: string): Promise<number> {
   while (haciendo >= 2) await new Promise<void>(r => turnos.push(r));
   haciendo++;
   try {
-    const { dur } = await mirar(id);
+    const { dur, video } = await mirar(id);
+    if (!video) {   // un audio: su carátula o, si no tiene, el dibujo de su sonido
+      await correr(['-v', 'error', '-y', '-i', ruta(id), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
+      if (!existsSync(jpg)) await correr(['-v', 'error', '-y', '-t', '600', '-i', ruta(id), '-filter_complex', '[0:a:0]aformat=channel_layouts=mono,showwavespic=s=480x270:colors=white:scale=sqrt[v]', '-map', '[v]', '-frames:v', '1', '-q:v', '5', jpg], 20_000);
+      await writeFile(dato, String(dur));
+      return dur;
+    }
     // «-ss» antes que «-i»: salta sin leer el vídeo entero
     await correr(['-v', 'error', '-y', '-ss', String(Math.min(dur * .15, 300)), '-i', ruta(id), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
     await writeFile(dato, String(dur));
@@ -98,13 +107,13 @@ const acciones: Record<string, (...d: any[]) => unknown> = {
     app.quit();
   },
   async elegir() {
-    const r = await dialog.showOpenDialog(ventana!, { title: 'Abrir vídeo', filters: [{ name: 'Vídeos', extensions: VIDEOS }, { name: 'Todo', extensions: ['*'] }], properties: ['openFile', 'multiSelections'] });
+    const r = await dialog.showOpenDialog(ventana!, { title: 'Abrir', filters: [{ name: 'Vídeos y audios', extensions: TODOS }, { name: 'Todo', extensions: ['*'] }], properties: ['openFile', 'multiSelections'] });
     return buenos(r.filePaths);
   },
   async registrar(r: string) {
     if (SUBS.includes(extension(r))) { const id = 'fuera:' + idDe(r); subs.set(id, r); return { sub: { id, idioma: '', nombre: r.split(/[\\/]/).pop()! } }; }
     if (!(await stat(r)).isFile()) throw new Aviso('Eso es una carpeta. Añádela abajo, en Carpetas.');
-    if (!VIDEOS.includes(extension(r))) throw new Aviso('Eso no es un vídeo que conozca.');
+    if (!TODOS.includes(extension(r))) throw new Aviso('Eso no es un vídeo ni un audio que conozca.');
     return { video: await meter(r) };
   },
   async miniatura(id: string) { let p = fotos.get(id); if (!p) { p = foto(id).finally(() => fotos.delete(id)); fotos.set(id, p); } return p; },
@@ -137,7 +146,7 @@ const acciones: Record<string, (...d: any[]) => unknown> = {
     return r.canceled ? null : ((await acciones.registrar(r.filePaths[0])) as { sub: unknown }).sub;
   },
   async anadirCarpeta() {
-    const r = await dialog.showOpenDialog(ventana!, { title: 'Una carpeta con vídeos', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(ventana!, { title: 'Una carpeta con vídeos o música', properties: ['openDirectory'] });
     if (!r.canceled) apuntar({ carpetas: [...new Set([...mias(), r.filePaths[0]])] });
     return !r.canceled;
   },
@@ -196,6 +205,7 @@ function ponerModo(m: Modo) {
   v.setAlwaysOnTop(true, 'floating');
 }
 
+const TIPOS: Record<string, string> = { webm: 'video/webm', mkv: 'video/webm', mka: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', m4b: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg' };
 /** Un trozo del archivo: así el vídeo se puede mover sin leerlo entero */
 function trozo(f: string, pide: string | null): Response {
   const tam = statSync(f).size, m = /^bytes=(\d*)-(\d*)$/.exec(pide ?? '');
@@ -203,7 +213,7 @@ function trozo(f: string, pide: string | null): Response {
   if (m && (m[1] || m[2])) { if (m[1]) { de = Number(m[1]); if (m[2]) a = Math.min(a, Number(m[2])); } else de = Math.max(0, tam - Number(m[2])); }
   if (de > a) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${tam}` } });
   return new Response(Readable.toWeb(createReadStream(f, { start: de, end: a })) as ReadableStream, { status: m ? 206 : 200,
-    headers: { 'Content-Type': extension(f) === 'webm' || extension(f) === 'mkv' ? 'video/webm' : 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(a - de + 1), ...(m && { 'Content-Range': `bytes ${de}-${a}/${tam}` }) } });
+    headers: { 'Content-Type': TIPOS[extension(f)] ?? 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(a - de + 1), ...(m && { 'Content-Range': `bytes ${de}-${a}/${tam}` }) } });
 }
 
 void app.whenReady().then(() => {
@@ -217,7 +227,7 @@ void app.whenReady().then(() => {
       if (que === 'fotograma') return new Response(new Uint8Array(await fotograma(ruta(id), Math.max(0, Number(u.searchParams.get('t')) || 0))), { headers: { 'Content-Type': 'image/jpeg' } });
       if (que === 'flujo') {
         const x = await mirar(id), t = Number(u.searchParams.get('t')) || 0, a = Number(u.searchParams.get('a')) || 0;
-        return new Response(flujo(ruta(id), Math.max(0, t), Math.trunc(a), x.copia && u.searchParams.get('c') !== '0'), { headers: { 'Content-Type': 'video/mp4' } });
+        return new Response(flujo(ruta(id), Math.max(0, t), Math.trunc(a), x.copia && u.searchParams.get('c') !== '0', x.video), { headers: { 'Content-Type': 'video/mp4' } });
       }
     } catch { return new Response(null, { status: 404 }); }
     const f = join(UI, p);

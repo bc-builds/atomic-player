@@ -1,4 +1,4 @@
-import { agrupar, capitulo, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
+import { agrupar, capitulo, esAudio, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
 import { ORIGEN, ORIGENES, type AppAtomic, type AppId, type EnLog, type Origen, type Video } from '../logica/tipos';
 import { $, avisar, boton, crear, opciones } from './dom';
 import { aMedias, apuntarLeida, leida, olvidar, recuerdo } from './memoria';
@@ -8,7 +8,7 @@ import { anadirSub, atras as atrasEnCine, decir, resumenLog, ver, viendo } from 
 
 const DE_UNA = 60;
 let videos: Video[] = [], log: EnLog[] = [], apps: AppAtomic[] = [];
-let filtro: Origen | 'todo' = 'todo', enseno = DE_UNA, serie = '';
+let filtro: Origen | 'todo' | 'audios' = 'todo', enseno = DE_UNA, serie = '';
 const peso = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 const fallar = (e: Error) => { if (viendo()) decir(e.message, true); else { avisar(e.message); $('aviso').scrollIntoView({ block: 'nearest' }); } };
 const abrir = (v: Video) => { avisar(); const y = scrollY; void ver(v, videos, () => { pintar(); scrollTo(0, y); void cargar(); }).catch(fallar); };
@@ -88,14 +88,16 @@ function pintar() {
   $('seguir').lastElementChild!.replaceChildren(...medias.map(v => casilla(v, true)));
 
   const con = ORIGENES.filter(o => videos.some(v => v.origen === o)), busca = normal($<HTMLInputElement>('busca').value);
-  if (filtro !== 'todo' && !con.includes(filtro)) filtro = 'todo';
+  const audios = videos.filter(esAudio).length, mezcla = audios > 0 && audios < videos.length;
+  if (filtro === 'audios' ? !mezcla : filtro !== 'todo' && !con.includes(filtro)) filtro = 'todo';
   $('biblioteca').hidden = !videos.length;
-  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = ''; pintar(); });
+  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...(mezcla ? [['audios', `Audios ${audios}`] as [string, string]] : []), ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = ''; pintar(); });
   const teniaFoco = $('origenes').contains(document.activeElement);
   $('origenes').replaceChildren(...o.lastElementChild!.children);
   if (teniaFoco) $('origenes').querySelector<HTMLElement>(':checked')?.focus();
-  $('origenes').hidden = con.length < 2;
-  const van = videos.filter(v => (filtro === 'todo' || v.origen === filtro) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
+  $('origenes').hidden = con.length < 2 && !mezcla;
+  const van = videos.filter(v => (filtro === 'todo' || (filtro === 'audios' ? esAudio(v) : v.origen === filtro)) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
+  if (filtro === 'todo') van.sort((a, b) => Number(esAudio(a)) - Number(esAudio(b)));   // los vídeos primero: canciones suele haber muchas
   const todas = agrupar(van), dentro = todas.find((x): x is Serie => 'videos' in x && x.clave === serie);
   if (!dentro) serie = '';
   const salen = dentro ? dentro.videos : todas, cabeza = $('serie');
@@ -154,17 +156,18 @@ async function cargar() {
     videos = b.videos.sort((x, y) => y.fecha - x.fecha);
     log = l;
     permiso = b.permiso;
-    $('permiso').hidden = permiso;
+    $('permiso').hidden = permiso && b.audios !== false;
+    $('permiso').querySelector('h2')!.textContent = permiso ? 'No veo tu música' : 'No veo tus vídeos';
     pintarCarpetas(b.carpetas);
     if (JSON.stringify([videos, log]) !== antes) pintar();   // si no hay nada nuevo no se mueve nada
-    $('intro').textContent = !videos.length && permiso ? 'Aún no tienes vídeos por aquí. Abre uno, o baja algo con Atomic Download y saldrá solo.' : 'Tus vídeos y los de tus apps Atomic, en un sitio. No sale nada de tu aparato.';
+    $('intro').textContent = !videos.length && permiso ? 'Aún no tienes nada por aquí. Abre un vídeo o un audio, o baja algo con Atomic Download y saldrá solo.' : 'Tus vídeos y tu música, con lo de tus apps Atomic, en un sitio. No sale nada de tu aparato.';
   } catch (e) { fallar(e as Error); } finally { cargando = false; }
 }
 function pintarCarpetas(c: string[]) {
   if (!puente.anadirCarpeta) return;
   $('carpetas').hidden = false;
   $('carpetas').querySelector('ul')!.replaceChildren(...(c.length ? c.map(r => { const li = crear('li'); li.append(crear('p', '', r), boton('Quitar', () => void puente.quitarCarpeta!(r).then(cargar, fallar))); return li; })
-    : [Object.assign(crear('li'), { textContent: 'Ya miro en Vídeos, en Descargas y en las de tus apps Atomic. Añade otra si guardas pelis en más sitios.' })]));
+    : [Object.assign(crear('li'), { textContent: 'Ya miro en Vídeos, en Música, en Descargas y en las de tus apps Atomic. Añade otra si guardas pelis en más sitios.' })]));
 }
 const recibir = (l: Video[]) => { if (!l.length) return; for (const v of l) if (!videos.some(x => x.id === v.id)) videos.push(v); abrir(l[0]); };
 const abiertos = () => void puente.abiertos().then(recibir, fallar);

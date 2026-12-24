@@ -1,4 +1,4 @@
-import { capitulo, claveSerie, hora, leerNombre, nombreDe, nombreIdioma, normal, siguiente } from '../logica/nombres';
+import { capitulo, claveSerie, esAudio, hora, leerNombre, nombreDe, nombreIdioma, normal, siguiente } from '../logica/nombres';
 import { enEl, leerSubs, type Frase } from '../logica/subtitulos';
 import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos';
 import { CineMovil, CinePc, type Cine, type Oyente } from './cine';
@@ -21,6 +21,7 @@ const barra = $<HTMLInputElement>('barra'), menu = $('menu'), cine = $('cine');
 const oyente: Oyente = {
   cambia: () => pintar(),
   fin: () => acabar(),
+  siguiente: () => $('otro').click(),
   error: t => { decir(t, true); if (movil && hay('convert')) decir(t + ' Prueba a pasarlo por Atomic Convert (menú Atomic).', true); },
   pistas: p => {
     if (!x) return;
@@ -49,7 +50,7 @@ function asomar() {
 }
 function esconder() {
   const dentro = document.activeElement?.closest('.controles') && document.activeElement.matches(':focus-visible');
-  if (x && !motor.parado && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
+  if (x && !esAudio(x.v) && !motor.parado && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
 }
 
 // ---- abrir y cerrar ----
@@ -69,6 +70,7 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   for (const l of ['letra1', 'letra2']) poner(l, '');
   $('marcas').replaceChildren();
   motor.cerrar();
+  ponerPortada(v);
   asomar();
   let f: Ficha;
   try { f = await puente.mirar(v.id); } catch (e) { if (n === turno) { cerrar(); throw e; } return; }
@@ -81,6 +83,8 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   motor.abrir(v, f, desde, audio);
   if (desde) decir('Sigues en ' + hora(desde));
   $('otro').hidden = !siguiente(v, todos);
+  $('mini').hidden = movil && esAudio(v);
+  $('punta').querySelector('img')!.hidden = true;
   $('menus').querySelector<HTMLElement>('[data-menu=audio]')!.hidden = f.audios.length < 2;
   $('menus').querySelector('[data-menu=velocidad]')!.textContent = '1×';
   $('menus').querySelector<HTMLElement>('[data-menu=intro]')!.hidden = !claveSerie(v);
@@ -92,6 +96,19 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   void puente.apps().then(a => { hayApps = a; }, () => {});
   vigilarSubs(n);
 }
+/** En los audios, la carátula (o el dibujo del sonido) y el título en grande */
+function ponerPortada(v: Video) {
+  const e = $('portada'), i = e.querySelector('img')!, n = turno;
+  cine.classList.toggle('sonido', esAudio(v));
+  e.hidden = !esAudio(v);
+  i.hidden = true;
+  if (e.hidden) return;
+  e.querySelector('p')!.textContent = nombreDe(v);
+  i.onload = () => { if (n === turno) i.hidden = false; };
+  void puente.miniatura(v.id).then(() => { if (n === turno) i.src = '/foto/' + v.id; }, () => {});
+}
+/** Una canción se oye entera cada vez; un pódcast o un audiolibro sí sigue donde ibas */
+const corto = (v: Video, dur: number) => esAudio(v) && dur < 900;
 export function cerrar() {
   turno++;
   guardar();
@@ -110,6 +127,7 @@ export function cerrar() {
 function guardar() {
   if (!x || !motor.dur || (motor.cargando && !motor.t)) return;
   const t = motor.t, dur = motor.dur;
+  if (corto(x.v, dur)) return;
   recordar(x.v, { t, dur, visto: t >= dur * .94, audio: x.audio, retraso: x.retraso });
 }
 setInterval(() => { if (x && !motor.parado) guardar(); }, 5000);
@@ -213,7 +231,8 @@ let cuenta: ReturnType<typeof setInterval> | undefined;
 function acabar() {
   if (!x) return;
   const { v, todos } = x, sig = siguiente(v, todos), g = $('fin').lastElementChild!, h = $('fin').querySelector('h2')!;
-  recordar(v, { t: motor.dur, dur: motor.dur, visto: true });
+  if (!corto(v, motor.dur)) recordar(v, { t: motor.dur, dur: motor.dur, visto: true });
+  if (sig && esAudio(v)) return void ir(sig);   // la música no espera
   clearInterval(cuenta);
   g.replaceChildren();
   const quitar = () => { clearInterval(cuenta); $('fin').hidden = true; };
@@ -226,7 +245,7 @@ function acabar() {
     g.append(boton('Ver ya', va), boton('Ahora no', () => { quitar(); }));
   } else h.textContent = 'Se acabó';
   if (!sig) g.append(boton('Otra vez', () => { quitar(); motor.ir(0); motor.play(); }));
-  if (hay('log') && !v.titulo) g.append(boton('Apuntar en Atomic Log', () => { clearInterval(cuenta); void pasar('log'); }));
+  if (hay('log') && !v.titulo && !esAudio(v)) g.append(boton('Apuntar en Atomic Log', () => { clearInterval(cuenta); void pasar('log'); }));
   g.append(boton('Volver', cerrar));
   $('fin').hidden = false;
   cine.classList.remove('solo');
@@ -264,7 +283,7 @@ function abrirMenu(cual: string) {
     }
     const g = crear('div', 'grupo');
     g.append(boton('Cargar un archivo', () => void puente.cargarSub().then(s => { if (s) anadirSub(s); }, e => decir(e.message, true))));
-    if (hay('sub')) g.append(boton('Crearlos con Atomic Sub', () => void pasar('sub')));
+    if (hay('sub') && !esAudio(y.v)) g.append(boton('Crearlos con Atomic Sub', () => void pasar('sub')));
     menu.append(g);
   } else if (cual === 'audio') menu.append(opciones('Audio', 'audio', y.f.audios.map(a => [String(a.n), [a.idioma ? nombreIdioma(a.idioma) : `Pista ${a.n + 1}`, a.titulo].filter(Boolean).join(' / ')]), String(y.audio), v => { y.audio = Number(v); motor.audio(y.audio); guardar(); }));
   else if (cual === 'intro') {
@@ -281,7 +300,7 @@ function abrirMenu(cual: string) {
     menu.append(crear('h3', '', 'Pasárselo a otra app'));
     const g = crear('div', 'grupo');
     const HACE: [AppId, string][] = [['sub', 'Subtitular con Sub'], ['convert', 'Convertir con Convert'], ['send', 'Mandar con Send'], ['log', 'Apuntar en Log'], ['french', 'Abrir French']];
-    g.append(...HACE.filter(([a]) => hay(a) && !(a === 'log' && y.v.titulo)).map(([a, t]) => boton(t, () => void pasar(a))));
+    g.append(...HACE.filter(([a]) => hay(a) && !(a === 'log' && y.v.titulo) && !(esAudio(y.v) && (a === 'log' || a === 'sub'))).map(([a, t]) => boton(t, () => void pasar(a))));
     if (puente.ensenar) g.append(boton('Ver en su carpeta', () => void puente.ensenar!(y.v.id)));
     if (!g.childElementCount) menu.append(crear('p', '', 'No tienes ninguna instalada que pueda con esto.')); else menu.append(g);
     if (y.v.marcas?.length) {
@@ -296,7 +315,7 @@ function abrirMenu(cual: string) {
   for (const b of $('menus').querySelectorAll<HTMLElement>('[data-menu]')) b.setAttribute('aria-expanded', String(b.dataset.menu === cual));
 }
 export function resumenLog(v: Video, l: EnLog[]): string {
-  if (v.titulo) return '';
+  if (v.titulo || esAudio(v)) return '';
   const t = leerNombre(v.nombre), tipo = t.episodio === undefined ? 'peli' : 'serie';
   const f = l.find(f => f.tipo === tipo && normal(f.titulo) === normal(t.titulo) && (!f.anio || !t.anio || Math.abs(f.anio - t.anio) <= 1));
   if (!f) return '';
@@ -383,7 +402,7 @@ function asomarPunta(p: number) {
   if (!x || !motor.dur) return;
   e.hidden = false;
   e.querySelector('span')!.textContent = m ? `${hora(m.t)} ${m.texto}` : hora(t);
-  if (modo !== 'mini') void pedirPrevia(t);
+  if (modo !== 'mini' && !esAudio(x.v)) void pedirPrevia(t);
   e.style.left = `clamp(0px, calc(${p * 100}% - ${e.offsetWidth / 2}px), calc(100% - ${e.offsetWidth}px))`;
 }
 barra.oninput = () => { arrastrando = true; asomarPunta(Number(barra.value) / (motor.dur || 1)); pintar(); };

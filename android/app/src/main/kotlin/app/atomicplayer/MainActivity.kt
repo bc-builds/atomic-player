@@ -82,7 +82,7 @@ class MainActivity : Activity() {
     private var dentro = false
     @Suppress("DEPRECATION")
     private fun acomodar() {
-        if (cine.suena) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (cine.suena && !cine.sonido) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (cine.abierto == dentro) return
         dentro = cine.abierto
         barras()
@@ -108,12 +108,12 @@ class MainActivity : Activity() {
         } catch (e: IllegalStateException) { Log.w("AtomicPlayer", e) }
     }
     /** Al salir con un vídeo en marcha se queda en pequeño */
-    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (cine.abierto && cine.suena) encoger() }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (cine.abierto && cine.suena && !cine.sonido) encoger() }
     override fun onPictureInPictureModeChanged(pequeno: Boolean, c: Configuration) {
         super.onPictureInPictureModeChanged(pequeno, c)
         aLaInterfaz("window.enPequeno && enPequeno($pequeno)")
     }
-    override fun onStop() { cine.pausa(); super.onStop() }
+    override fun onStop() { if (!cine.sonido) cine.pausa(); super.onStop() }
 
     @Deprecated("La interfaz decide qué se cierra; si no queda nada, la app se va al fondo")
     override fun onBackPressed() = web.evaluateJavascript("!!window.atras && atras()") { if (it != "true") moveTaskToBack(true) }
@@ -184,13 +184,13 @@ class MainActivity : Activity() {
         fun pedir(n: Int, que: String, datos: String) {
             val d = JSONObject(datos)
             when (que) {
-                "elegir" -> return runOnUiThread { pantalla(ELEGIR, n, "video/*", true) }
+                "elegir" -> return runOnUiThread { pantalla(ELEGIR, n, "*/*", true) }
                 "cargarSub" -> return runOnUiThread { pantalla(SUB, n, "*/*", false) }
                 "pedirPermiso" -> return runOnUiThread { permiso(n) }
             }
             responder(n) {
                 when (que) {
-                    "biblioteca" -> JSONObject().put("videos", videos.todos()).put("carpetas", JSONArray()).put("permiso", videos.permiso())
+                    "biblioteca" -> JSONObject().put("videos", videos.todos()).put("carpetas", JSONArray()).put("permiso", videos.permiso()).put("audios", videos.permisoAudios())
                     "abiertos" -> lista(synchronized(llegados) { llegados.toList().also { llegados.clear() } })
                     "mirar" -> videos.mirar(d.getString("id")).also { viendo = d.getString("id") }
                     "sub" -> videos.sub(d.getString("id"), d.getString("cual"))
@@ -221,7 +221,7 @@ class MainActivity : Activity() {
         val abrir = packageManager.getLaunchIntentForPackage(paquete) ?: throw Aviso("$nombre no está instalada.")
         var dice = ""
         val i = when {
-            id != null -> Intent(Intent.ACTION_SEND).setPackage(paquete).setType("video/*").putExtra(Intent.EXTRA_STREAM, videos.uri(id))
+            id != null -> Intent(Intent.ACTION_SEND).setPackage(paquete).setType(contentResolver.getType(videos.uri(id)) ?: "video/*").putExtra(Intent.EXTRA_STREAM, videos.uri(id))
                 .apply { clipData = ClipData.newRawUri("", videos.uri(id)) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             app == "download" && texto.isNotEmpty() -> Intent(Intent.ACTION_SEND).setClassName(paquete, "$paquete.CompartirActivity").setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto)
                 .also { dice = "Se lo he pasado a Atomic Download. Lo bajado sale aquí solo." }
@@ -243,6 +243,7 @@ class MainActivity : Activity() {
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(tipo).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, varios)
+                .apply { if (cual == ELEGIR) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("video/*", "audio/*")) }
                 .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), cual)   // que no se quede en pequeño
         } catch (e: ActivityNotFoundException) {
             esperan.remove(cual)
@@ -260,7 +261,7 @@ class MainActivity : Activity() {
 
     private var pedido = 0L
     private fun permiso(n: Int) {
-        if (videos.permiso()) return responder(n) { true }
+        if (videos.permiso() && videos.permisoAudios()) return responder(n) { true }
         esperar(PERMISO, n)
         pedido = System.currentTimeMillis()
         requestPermissions(videos.permisos, PERMISO)
@@ -269,7 +270,7 @@ class MainActivity : Activity() {
         val n = esperan.remove(cual) ?: return
         val si = videos.permiso()
         // dicho que no dos veces, Android ya no pregunta: solo queda ir a los ajustes
-        if (!si && System.currentTimeMillis() - pedido < 400) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        if (!(si && videos.permisoAudios()) && System.currentTimeMillis() - pedido < 400) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         responder(n) { si }
     }
 

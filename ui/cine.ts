@@ -1,4 +1,4 @@
-import { idioma, nombreDe, nombreIdioma } from '../logica/nombres';
+import { esAudio, idioma, nombreDe, nombreIdioma } from '../logica/nombres';
 import type { Ficha, Pista, Sub, Video } from '../logica/tipos';
 import { puente } from './puente';
 
@@ -16,6 +16,8 @@ export interface Oyente {
   cambia(): void; fin(): void; error(texto: string): void;
   pistas?(p: { audios: Pista[]; subs: Sub[] }): void;
   letra?(texto: string): void;
+  /** Lo piden los cascos o el aviso del móvil */
+  siguiente?(): void;
 }
 const dormir = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -97,7 +99,8 @@ class Flujo {
 function codecs(b: Uint8Array): string | null {
   const busca = (s: string) => { const c = [...s].map(x => x.charCodeAt(0)); for (let i = 0; i < b.length - 12; i++) if (c.every((x, j) => b[i + j] === x)) return i; return -1; };
   const avc = busca('avcC');
-  if (avc < 0 || busca('moof') < 0) return null;
+  if (busca('moof') < 0) return null;
+  if (avc < 0) return busca('mp4a') < 0 ? null : 'audio/mp4; codecs="mp4a.40.2"';
   const h = [5, 6, 7].map(i => b[avc + i].toString(16).padStart(2, '0')).join('');
   return `video/mp4; codecs="avc1.${h}${busca('mp4a') < 0 ? '' : ',mp4a.40.2'}"`;
 }
@@ -111,7 +114,7 @@ export class CinePc implements Cine {
     for (const q of ['play', 'pause', 'timeupdate', 'durationchange', 'waiting', 'playing', 'seeking', 'seeked', 'volumechange']) e.addEventListener(q, () => o.cambia());
     e.addEventListener('ended', () => o.fin());
     // con un códec de imagen que no tiene, Chromium pone solo el sonido y no se queja
-    e.addEventListener('loadedmetadata', () => { if (this.x && !this.flujo && !e.videoWidth) this.rescatar(); });
+    e.addEventListener('loadedmetadata', () => { if (this.x && !this.flujo && !e.videoWidth && !esAudio(this.x.v)) this.rescatar(); });
     e.addEventListener('error', () => { if (this.x && e.error) this.rescatar(); });
   }
   get t() { return this.e.currentTime; }
@@ -140,7 +143,7 @@ export class CinePc implements Cine {
   private rescatar() {
     const t = this.e.currentTime, a = this.flujo?.audio ?? 0, sonaba = !this.e.paused || !this.flujo;
     this.intentos = this.flujo ? Math.max(2, this.intentos + 1) : 1;
-    if (this.intentos > 2) { this.o.error('No puedo con este vídeo. Puede que esté dañado.'); return; }
+    if (this.intentos > 2) { this.o.error(`No puedo con este ${esAudio(this.x!.v) ? 'audio' : 'vídeo'}. Puede que esté dañado.`); return; }
     this.convertir(t, a);
     if (sonaba) this.play();
   }
@@ -184,6 +187,7 @@ export class CineMovil implements Cine {
         o.pistas!({ audios: audios.map(suyo), subs: subs.map(suyo).map(p => ({ id: 'dentro:' + p.n, idioma: p.idioma, nombre: p.titulo || (p.idioma ? nombreIdioma(p.idioma) : `Pista ${p.n + 1}`) })) });
       }
       else if (que === 'letra') o.letra!(d);
+      else if (que === 'siguiente') o.siguiente!();
     };
   }
   /** Kotlin lo cuenta cuatro veces por segundo; entre medias se calcula */
@@ -191,7 +195,7 @@ export class CineMovil implements Cine {
   get dur() { return this.s.dur; }
   get parado() { return this.s.parado; }
   get cargando() { return this.s.cargando; }
-  abrir(v: Video, f: Ficha, desde: number, audio: number) { this.s = { t: desde, dur: f.dur, parado: false, cargando: true }; puente.cine!('abrir', { id: v.id, desde, audio, titulo: nombreDe(v) }); }
+  abrir(v: Video, f: Ficha, desde: number, audio: number) { this.s = { t: desde, dur: f.dur, parado: false, cargando: true }; puente.cine!('abrir', { id: v.id, desde, audio, titulo: nombreDe(v), sonido: esAudio(v) }); }
   play() { puente.cine!('play'); }
   pausa() { puente.cine!('pausa'); }
   ir(t: number) { t = Math.max(0, Math.min(t, (this.dur || Infinity) - .2)); this.s = { ...this.s, t }; this.cuando = performance.now(); puente.cine!('ir', { t }); }

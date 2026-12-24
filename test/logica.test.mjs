@@ -28,6 +28,13 @@ test('las series van juntas y en orden', () => {
   v.push({ id: 'elo', nombre: 'Jinx S01E01.mp4', titulo: 'Jinx / victoria' });
   assert.deepEqual(agrupar(v).map(x => x.videos ? [x.titulo, ...x.videos.map(y => y.id)] : x.id), [['Dark', '2', '0', '4'], '1', '3', 'elo']);   // una suelta no hace grupo
 });
+test('los audios: su nombre tal cual y el siguiente de su carpeta', () => {
+  const v = ['10 - Fin (2001).mp3', '2 - Media.flac', '1 - S01E01 Intro.mp3', 'Peli.mkv'].map((nombre, i) => ({ id: String(i), nombre, carpeta: 'Disco', origen: 'musica' }));
+  v.push({ id: 'otra', nombre: '3 - Otra.mp3', carpeta: 'Otro', origen: 'musica' });
+  assert.equal(nombreDe(v[0]), '10 - Fin (2001)');
+  assert.deepEqual([v[2], v[1], v[0]].map(x => siguiente(x, v)?.id), ['1', '0', undefined]);
+  assert.equal(agrupar(v).length, 5);   // un audio nunca es una serie
+});
 test('subtítulos de cada vídeo', () => {
   assert.equal(idiomaDeSub('Peli.mkv', 'Peli.es.srt'), 'es');
   assert.equal(idiomaDeSub('Peli.mkv', 'peli.spa.forced.ass'), 'es');

@@ -7,6 +7,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceView
@@ -32,7 +33,7 @@ import org.json.JSONObject
 
 /** La imagen, por detrás de la página. Lo que pasa se lo cuenta a CineMovil (ui/cine.ts) */
 @OptIn(UnstableApi::class)
-class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val cambia: () -> Unit) : Player.Listener {
+class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, private val cambia: () -> Unit) : Player.Listener {
     private val superficie = SurfaceView(ctx)
     /** Encoge la imagen para que quepa entera sin deformarse */
     val vista = object : FrameLayout(ctx) {
@@ -52,13 +53,15 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
     var tamano = VideoSize.UNKNOWN; private set
     private val p = ExoPlayer.Builder(ctx, NextRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-        .setHandleAudioBecomingNoisy(true).build()
+        .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
     /** Para los cascos, el reloj y los botones de la ventana pequeña */
     private val sesion = MediaSession(ctx, "Atomic Player").apply {
         setCallback(object : MediaSession.Callback() {
             override fun onPlay() = p.play()
             override fun onPause() = p.pause()
             override fun onSeekTo(ms: Long) = p.seekTo(ms)
+            override fun onSkipToNext() = cuenta("siguiente", 0)
+            override fun onSkipToPrevious() = p.seekTo(0)
             override fun onFastForward() = p.seekTo(p.currentPosition + 10_000)
             override fun onRewind() = p.seekTo(maxOf(0, p.currentPosition - 10_000))
         })
@@ -67,6 +70,12 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
     private var audio = 0   // el que toca al abrir
     var abierto = false; private set
     val suena get() = p.isPlaying
+    /** Un audio: sigue sonando con la app fuera o la pantalla apagada */
+    var sonido = false; private set
+    private var titulo = ""
+    // entre una canción y la siguiente no suena nada: que el móvil no se duerma justo ahí
+    private val despierto = ctx.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AtomicPlayer:siguiente").apply { setReferenceCounted(false) }
+    private val callar = Runnable { Sonando.quitar(ctx) }
 
     init {
         p.setVideoSurfaceView(superficie)
@@ -77,6 +86,8 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
         when (que) {
             "abrir" -> {
                 abierto = true
+                sonido = d.optBoolean("sonido")
+                titulo = d.optString("titulo")
                 audio = d.optInt("audio")
                 forma = 0f
                 tamano = VideoSize.UNKNOWN
@@ -85,10 +96,11 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
                 p.prepare()
                 p.play()
                 vista.visibility = View.VISIBLE
-                sesion.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, d.optString("titulo")).build())
+                sesion.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, titulo).build())
                 sesion.isActive = true
                 reloj.removeCallbacksAndMessages(null)
                 latir()
+                if (sonido) Sonando.poner(ctx, sesion.sessionToken, titulo) else callar.run()
             }
             "play" -> { if (p.playbackState == Player.STATE_ENDED) p.seekTo(0); p.play() }
             "pausa" -> p.pause()
@@ -103,12 +115,14 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
                 p.clearMediaItems()
                 sesion.isActive = false
                 vista.visibility = View.INVISIBLE
+                // al pasar de canción se cierra una y se abre otra: el servicio aguanta ese rato, que desde el fondo Android no deja volver a empezarlo
+                if (sonido) reloj.postDelayed(callar, 5000)
             }
         }
         cambia()
     }
     fun pausa() = p.pause()
-    fun soltar() { reloj.removeCallbacksAndMessages(null); sesion.release(); p.release() }
+    fun soltar() { reloj.removeCallbacksAndMessages(null); callar.run(); if (despierto.isHeld) despierto.release(); sesion.release(); p.release() }
 
     private class Una(val grupo: Tracks.Group, val i: Int) { val f: Format get() = grupo.getTrackFormat(i) }
     private fun pistas(tipo: Int) = p.currentTracks.groups.filter { it.type == tipo }.flatMap { g -> (0 until g.length).map { Una(g, it) } }
@@ -142,9 +156,9 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
     }
     override fun onPlayerError(e: PlaybackException) {
         Log.w("AtomicPlayer", "no va: ${e.errorCodeName}", e)
-        cuenta("error", if (e.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || e.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) "El vídeo ya no está donde estaba." else "No puedo con este vídeo. Puede que esté dañado.")
+        cuenta("error", if (e.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || e.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) "El vídeo ya no está donde estaba." else "No puedo con este ${if (sonido) "audio" else "vídeo"}. Puede que esté dañado.")
     }
-    override fun onPlaybackStateChanged(e: Int) { if (e == Player.STATE_ENDED && abierto) { contar(); cuenta("fin", 0) } }
+    override fun onPlaybackStateChanged(e: Int) { if (e == Player.STATE_ENDED && abierto) { if (sonido) despierto.acquire(15_000); contar(); cuenta("fin", 0) } }
     override fun onEvents(j: Player, e: Player.Events) { if (abierto) { contar(); cambia() } }
 
     private fun latir() { contar(true); reloj.postDelayed(::latir, 250) }
@@ -154,7 +168,7 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
         cuenta("estado", JSONObject().put("t", p.currentPosition / 1000.0).put("dur", if (p.duration == C.TIME_UNSET) 0 else p.duration / 1000.0).put("parado", parado)
             .put("cargando", p.playerError == null && !acabado && p.playbackState != Player.STATE_READY))
         if (latido) return   // al sistema solo cuando cambia algo: el tiempo ya lo cuenta él
-        sesion.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND)
+        sesion.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or (if (sonido) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L))
             .setState(if (parado) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, p.currentPosition, p.playbackParameters.speed).build())
     }
 }

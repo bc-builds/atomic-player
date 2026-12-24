@@ -20,5 +20,6 @@ export function leerFfmpeg(s: string): Dentro {
   const ocho = /^yuvj?420p$/.test(pixel);
   const cajaBien = /mp4|matroska|webm|ogg/.test(caja), imagenBien = (video === 'h264' && ocho) || ['vp8', 'vp9', 'av1', 'hevc'].includes(video);
   const sonidoBien = !audios.length || ['aac', 'mp3', 'opus', 'vorbis', 'flac'].includes(audios[0].codec);
-  return { dur: d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0, audios, subs, directo: cajaBien && imagenBien && sonidoBien, copia: video === 'h264' && ocho, video: !!video };
+  const sonido = !video && audios.length > 0 && /mp3|mp4|matroska|webm|ogg|flac|wav/.test(caja) && ['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm_u8', 'pcm_s16le', 'pcm_s24le', 'pcm_f32le'].includes(audios[0].codec);
+  return { dur: d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0, audios, subs, directo: sonido || (cajaBien && imagenBien && sonidoBien), copia: video === 'h264' && ocho, video: !!video };
 }

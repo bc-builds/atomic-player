@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
-import { extension, idiomaDeSub, nombreIdioma, VIDEOS } from '../logica/nombres';
+import { AUDIOS, extension, idiomaDeSub, nombreIdioma, VIDEOS } from '../logica/nombres';
 import type { EnLog, Marca, Origen, Sub, Video } from '../logica/tipos';
 
 const TOPE = 5000;
@@ -34,6 +34,7 @@ export function sitios(mias: string[]): { ruta: string; origen: Origen; hondo: n
     ...mias.map(ruta => ({ ruta, origen: 'carpeta' as const, hondo: 6 })),
     { ruta: videos, origen: 'videos' as const, hondo: 5 },
     { ruta: bajadas, origen: 'descargas' as const, hondo: 4 },
+    { ruta: app.getPath('music'), origen: 'musica' as const, hondo: 5 },
   ];
 }
 export const idDe = (ruta: string) => createHash('sha1').update(ruta).digest('hex').slice(0, 16);
@@ -71,7 +72,7 @@ export async function buscar(mias: string[], rutas: Map<string, string>): Promis
       if (e.isDirectory()) {
         // la carpeta de otra app ya se mira por su cuenta
         if (hondo > 1 && !e.name.startsWith('.') && e.name !== 'node_modules' && !propias.has(r)) await mirar(r, origen, hondo - 1);
-      } else if (e.isFile() && !e.name.startsWith('.') && VIDEOS.includes(extension(e.name)) && !vistos.has(r)) {
+      } else if (e.isFile() && !e.name.startsWith('.') && [...VIDEOS, ...AUDIOS].includes(extension(e.name)) && !vistos.has(r)) {
         vistos.add(r);
         try {
           const s = await stat(r);

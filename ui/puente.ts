@@ -3,7 +3,7 @@ import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos
 
 // Lo que la interfaz le pide al aparato. En el ordenador responde Electron (src/preload.ts); en Android, Kotlin.
 export interface Puente {
-  biblioteca(): Promise<{ videos: Video[]; carpetas: string[]; permiso: boolean }>;
+  biblioteca(): Promise<{ videos: Video[]; carpetas: string[]; permiso: boolean; /** Solo Android: si deja ver la música */ audios?: boolean }>;
   /** Lo que entra desde fuera: doble clic en Windows, «Abrir con» o «Compartir» en Android */
   abiertos(): Promise<Video[]>;
   alLlegar(f: () => void): void;
