@@ -49,7 +49,9 @@ for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02
 try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
+const fotos = () => { for (const l of adb('logcat', '-d', '-s', 'AtomicPlayer').split('\n').filter(l => l.includes('foto del'))) console.log(l); };
 process.on('uncaughtExceptionMonitor', () => {
+  fotos();
   foto('fallo');
   writeFileSync(join(M, 'f.png'), captura());   // también en el registro, en pequeño
   console.log('captura:', execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'f.png'), '-vf', 'scale=300:-2', '-q:v', '8', '-f', 'mjpeg', '-']).toString('base64'));
@@ -84,7 +86,7 @@ assert.equal(await p.evaluate(() => fetch('https://github.com/').then(r => r.sta
 const casilla = t => p.evaluate(t => [...document.querySelectorAll('#biblioteca .dale')].find(b => b.innerText.includes(t)).click(), t);
 const hora = () => p.evaluate(() => Number(document.querySelector('#barra').value)), hasta = t => espera(t => Number(document.querySelector('#barra').value) >= t, t);
 const mover = t => p.evaluate(t => { const b = document.querySelector('#barra'); b.value = t; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); }, t);
-const va = async (t, [r, g, b], que) => { let c; const visto = []; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); visto.push(`${(await hora()).toFixed(1)}s ${c}`); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } console.log(adb('logcat', '-d', '-t', '400').split('\n').filter(l => /codec|exoplayer|AtomicPlayer|Surface|c2\.|goldfish/i.test(l)).slice(-60).join('\n')); assert.fail(`${que}: ${visto.join(' | ')}`); };
+const va = async (t, [r, g, b], que) => { let c; const visto = []; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { if (despejar()) { await mover(t); await p.waitForTimeout(1500); } c = color(); visto.push(`${(await hora()).toFixed(1)}s ${c}`); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c} (${visto.length} miradas, por el ${visto.at(-1).split(' ')[0]})`); await p.waitForTimeout(500); } console.log(adb('logcat', '-d', '-t', '400').split('\n').filter(l => /codec|exoplayer|AtomicPlayer|Surface|c2\.|goldfish/i.test(l)).slice(-60).join('\n')); assert.fail(`${que}: ${visto.join(' | ')}`); };
 await casilla('La Serie');
 await dice('#serie h3', 'La Serie');
 despejar();
@@ -114,12 +116,16 @@ await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 5
 await espera(() => { const i = document.querySelector('#punta img'); return !i.hidden && i.complete && i.naturalWidth > 0; });
 const previa = await p.evaluate(() => { const c = document.createElement('canvas'), x = c.getContext('2d'); x.drawImage(document.querySelector('#punta img'), 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); });
 assert.ok(previa[0] > 180 && previa[1] < 70 && previa[2] < 70, 'la foto de la barra: ' + previa);
-await mover(45); await hasta(45.5);
 bien('la barra enseña la imagen de ese momento');
+await va(48, [0, 0, 1], 'y mientras, el vídeo sigue');
+await mover(25); await va(25, [0, 1, 0], 'y al soltar salta sin atascarse');
+assert.equal(await texto('#cabeza h2').then(t => t.includes('T1 E1')), true, 'se ha pasado de episodio');
+await mover(45); await hasta(45.5);
 await pulsa('#dale');
 await espera(() => document.querySelector('#dale').dataset.parado === 'true');
 const parado = await hora(); await p.waitForTimeout(1500); assert.ok(Math.abs(await hora() - parado) < .3);
 bien('la pausa para');
+fotos();
 despejar();
 adb('shell', 'input keyevent BACK');   // primero cierra el menú; después, el vídeo
 await espera(() => document.querySelector('#menu').hidden && !document.querySelector('#cine').hidden);

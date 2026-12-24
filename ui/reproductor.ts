@@ -386,6 +386,7 @@ async function pedirPrevia(t: number) {
   if (pidiendo) return;
   pidiendo = true;
   try {
+    await new Promise(r => setTimeout(r, 150));   // un toque suelto en la barra es para saltar: ahí la foto solo le quitaría sitio al vídeo
     while (x?.v === v && !$('punta').hidden && !previas.has(quiere)) {
       const n = quiere;
       let u = '';

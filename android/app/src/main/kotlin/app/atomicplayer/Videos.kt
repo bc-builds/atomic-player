@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
 import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
@@ -94,8 +95,10 @@ class Videos(private val ctx: Context) {
     private var lector: Pair<String, MediaMetadataRetriever>? = null
     @Synchronized
     fun fotograma(id: String, t: Double): ByteArray {
+        val antes = System.nanoTime()
         if (lector?.first != id) { soltar(); lector = id to MediaMetadataRetriever().apply { setDataSource(ctx, uri(id)) } }
         val b = lector!!.second.getScaledFrameAtTime((t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240) ?: throw IOException("sin imagen")
+        Log.i("AtomicPlayer", "foto del $t en ${(System.nanoTime() - antes) / 1_000_000} ms")
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
     }
     @Synchronized
