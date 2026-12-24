@@ -94,7 +94,11 @@ export class Actualizador {
   async preparar(): Promise<void> {
     const n = await this.buscar();
     this.o.apuntar(`Versiones: tengo ${this.o.version}, ${n ? `hay ${n.version}` : 'no hay ninguna más nueva'}`);
-    if (!n) { this.lista = null; rmSync(this.dir, { recursive: true, force: true }); return this.avisar(null); }
+    if (!n) {
+      this.lista = null;
+      try { rmSync(this.dir, { recursive: true, force: true }); } catch { /* recién actualizada, el instalador aún está abierto: se borra la próxima vez */ }
+      return this.avisar(null);
+    }
     if (this.intentos(n.version) >= INTENTOS) {
       this.lista = null;
       this.o.apuntar(`La ${n.version} ya ha fallado ${INTENTOS} veces: no lo intento más sola`);

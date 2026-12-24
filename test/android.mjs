@@ -44,7 +44,7 @@ process.on('uncaughtExceptionMonitor', () => {
 });
 const [movil] = await _android.devices();
 // los de Playwright para mirar si algo se ve no van en un WebView viejo
-const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).innerText, s);
+const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).textContent, s);
 const abrir = async () => { adb('shell', `am start -W -n ${APP}/.MainActivity`); vista = await movil.webView({ pkg: APP }, { timeout: 120000 }); const p = await vista.page(); p.on('console', m => { if (m.type() === 'error') console.log('consola:', m.text().slice(0, 300)); }); p.setDefaultTimeout(process.env.LENTO ? 180000 : 40000); await hay('body[data-listo]', p); return p; };
 p = await abrir();
 const bien = t => console.log('ok:', t);

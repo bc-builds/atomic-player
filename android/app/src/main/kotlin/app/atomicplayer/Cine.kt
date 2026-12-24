@@ -147,12 +147,13 @@ class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val 
     override fun onPlaybackStateChanged(e: Int) { if (e == Player.STATE_ENDED && abierto) { contar(); cuenta("fin", 0) } }
     override fun onEvents(j: Player, e: Player.Events) { if (abierto) { contar(); cambia() } }
 
-    private fun latir() { contar(); reloj.postDelayed(::latir, 250) }
-    private fun contar() {
+    private fun latir() { contar(true); reloj.postDelayed(::latir, 250) }
+    private fun contar(latido: Boolean = false) {
         val acabado = p.playbackState == Player.STATE_ENDED
         val parado = !p.playWhenReady || acabado || p.playerError != null
         cuenta("estado", JSONObject().put("t", p.currentPosition / 1000.0).put("dur", if (p.duration == C.TIME_UNSET) 0 else p.duration / 1000.0).put("parado", parado)
             .put("cargando", p.playerError == null && !acabado && p.playbackState != Player.STATE_READY))
+        if (latido) return   // al sistema solo cuando cambia algo: el tiempo ya lo cuenta él
         sesion.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND)
             .setState(if (parado) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, p.currentPosition, p.playbackParameters.speed).build())
     }
