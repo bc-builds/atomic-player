@@ -49,6 +49,15 @@ p { margin: 0 0 14px; }
 .casilla .quitar:focus-visible { opacity: 1; }
 .casilla:has(.quitar) h3 { padding-right: 70px; }
 #mas { margin-top: 24px; }
+/* una serie: dos marcos detrás, como un taco de casillas */
+.serie .trama { inset: 7px 13px 13px 7px; }
+.serie::before, .serie::after { content: ""; position: absolute; pointer-events: none; border: solid var(--b); border-width: 0 1px 1px 0; }
+.serie::before { inset: 0 4px 4px 0; }
+.serie::after { inset: 0 8px 8px 0; }
+#serie { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 0 0 24px; width: fit-content; background: var(--n); box-shadow: 0 0 0 6px var(--n); }
+#serie[hidden] { display: none; }
+#serie .accion { margin: 0; }
+#biblioteca { scroll-margin-top: calc(20px + var(--arriba)); }
 
 /* ---- listas ---- */
 .lista { list-style: none; margin: 0; padding: 0; background: var(--n); }
@@ -87,7 +96,13 @@ p { margin: 0 0 14px; }
 #marcas { position: absolute; inset: 3px; pointer-events: none; }
 #marcas i { position: absolute; top: 0; bottom: 0; width: 5px; margin-left: -2px; background: var(--b); border: 1px solid var(--n); }
 #marcas i { mix-blend-mode: difference; }
-#punta { position: absolute; bottom: calc(100% + 10px); background: var(--b); color: var(--n); padding: 2px 8px; white-space: nowrap; pointer-events: none; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
+#punta { position: absolute; bottom: calc(100% + 10px); background: var(--b); color: var(--n); padding: 2px 8px; white-space: nowrap; pointer-events: none; max-width: 70vw; text-align: center; }
+#punta span { display: block; overflow: hidden; text-overflow: ellipsis; }
+#punta img { display: block; width: 200px; max-width: 40vw; margin: 6px 0 2px; filter: grayscale(1) contrast(1.15); }
+#punta img[hidden] { display: none; }
+#saltar { position: absolute; right: 14px; bottom: calc(100% + 13px); margin: 0; min-height: 44px; }
+.solo #saltar { visibility: visible; bottom: calc(100% - 60px); }
+#menu:not([hidden]) + #saltar { display: none; }
 .botones { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; margin-top: 12px; }
 .botones .accion { min-height: 44px; }
 .botones .lleno { padding: 0 20px; display: grid; place-items: center; }
@@ -133,6 +148,7 @@ legend { padding: 0; font-size: 13px; margin-bottom: 8px; }
 .mini #cine .letras.arriba { top: 8px !important; }
 /* la ventana pequeña de Android */
 .pequeno :is(.controles, #dicho, #fin) { display: none; }
+.mini #saltar { min-height: 32px; right: 8px; }
 .pequeno #cine .letras { font-size: 11px; bottom: 4px !important; }
 .pequeno #cine .letras.arriba { bottom: auto !important; top: 4px; }
 

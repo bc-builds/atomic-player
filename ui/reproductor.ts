@@ -1,9 +1,9 @@
-import { capitulo, hora, leerNombre, nombreDe, nombreIdioma, normal, siguiente } from '../logica/nombres';
+import { capitulo, claveSerie, hora, leerNombre, nombreDe, nombreIdioma, normal, siguiente } from '../logica/nombres';
 import { enEl, leerSubs, type Frase } from '../logica/subtitulos';
 import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos';
 import { CineMovil, CinePc, type Cine, type Oyente } from './cine';
 import { $, boton, crear, opciones } from './dom';
-import { gusto, gustos, recordar, recuerdo } from './memoria';
+import { gusto, gustos, intro, ponerIntro, recordar, recuerdo } from './memoria';
 import { movil, puente, type Modo } from './puente';
 
 const PLAY = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 1.5L14 8L3 14.5Z" fill="currentColor"/></svg>';
@@ -83,6 +83,9 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   $('otro').hidden = !siguiente(v, todos);
   $('menus').querySelector<HTMLElement>('[data-menu=audio]')!.hidden = f.audios.length < 2;
   $('menus').querySelector('[data-menu=velocidad]')!.textContent = '1×';
+  $('menus').querySelector<HTMLElement>('[data-menu=intro]')!.hidden = !claveSerie(v);
+  introSaltada = false;
+  olvidarPrevias();
   $('marcas').replaceChildren(...(v.marcas ?? []).map(m => { const i = crear('i'); i.style.left = m.t / f.dur * 100 + '%'; return i; }));
   if ('mediaSession' in navigator && !movil) navigator.mediaSession.metadata = new MediaMetadata({ title: nombreDe(v), artist: 'Atomic Player' });
   elegirSolo();
@@ -192,6 +195,16 @@ function pintar() {
   }
   if (!x.sub.startsWith('dentro') || !motor.dentro) poner('letra1', enEl(x.letras, motor.t - x.retraso));
   poner('letra2', enEl(x.letras2, motor.t - x.retraso));
+  mirarIntro();
+}
+
+// ---- la intro ----
+let introSaltada = false;
+function saltarIntro() { const i = x && intro(claveSerie(x.v)); if (!i) return; introSaltada = true; motor.ir(i.a); decir('Intro saltada'); }
+function mirarIntro() {
+  const i = intro(claveSerie(x!.v)), t = motor.t, esta = !!i && i.a > i.de && !arrastrando && t >= i.de && t < i.a - 1;
+  if (esta && i.sola && !introSaltada && !motor.parado && !motor.cargando) return saltarIntro();
+  $('saltar').hidden = !esta;
 }
 let pintado = 0;   // con doce veces por segundo sobra, y gasta menos batería
 (function vuelta(ya: number) { if (x && !motor.parado && ya - pintado > 80) { pintado = ya; pintar(); } requestAnimationFrame(vuelta); })(0);
@@ -254,7 +267,16 @@ function abrirMenu(cual: string) {
     if (hay('sub')) g.append(boton('Crearlos con Atomic Sub', () => void pasar('sub')));
     menu.append(g);
   } else if (cual === 'audio') menu.append(opciones('Audio', 'audio', y.f.audios.map(a => [String(a.n), [a.idioma ? nombreIdioma(a.idioma) : `Pista ${a.n + 1}`, a.titulo].filter(Boolean).join(' / ')]), String(y.audio), v => { y.audio = Number(v); motor.audio(y.audio); guardar(); }));
-  else if (cual === 'velocidad') menu.append(opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))));
+  else if (cual === 'intro') {
+    const serie = claveSerie(y.v), i = intro(serie), g = crear('div', 'grupo');
+    const marcar = (n: { de: number; a: number }) => { introSaltada = true; ponerIntro(serie, { ...intro(serie), ...n }); abrirMenu('intro'); pintar(); };
+    menu.append(crear('h3', '', 'La intro de ' + leerNombre(y.v.nombre).titulo), crear('p', '', 'Márcala una vez y vale para todos sus episodios.'));
+    g.append(boton(`Empieza aquí${i ? ' / ' + hora(i.de) : ''}`, () => marcar({ de: motor.t, a: i && i.a > motor.t ? i.a : 0 })),
+      boton(`Acaba aquí${i?.a ? ' / ' + hora(i.a) : ''}`, () => marcar({ de: i && i.de < motor.t ? i.de : 0, a: motor.t })));
+    menu.append(g);
+    if (i?.a) menu.append(opciones('Cuando llegue', 'intro', [['', 'Enseñar un botón'], ['sola', 'Saltarla sola']], i.sola ? 'sola' : '', v => ponerIntro(serie, { ...intro(serie)!, sola: !!v })));
+    if (i) menu.append(boton('Quitar la marca', () => { ponerIntro(serie, null); abrirMenu('intro'); pintar(); }));
+  } else if (cual === 'velocidad') menu.append(opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))));
   else {
     menu.append(crear('h3', '', 'Pasárselo a otra app'));
     const g = crear('div', 'grupo');
@@ -325,21 +347,51 @@ $('otro').onclick = () => { const s = x && siguiente(x.v, x.todos); if (s) void 
 $('mini').onclick = () => movil ? puente.cine!('mini') : cambiarModo(modo === 'mini' ? 'normal' : 'mini');
 $('completa').onclick = () => movil ? puente.cine!('girar') : cambiarModo(modo === 'completa' ? 'normal' : 'completa');
 $('mudo').onclick = mudo;
+$('saltar').onclick = saltarIntro;
 $('volumen').querySelector('input')!.oninput = e => volumen(Number((e.target as HTMLInputElement).value), false);
 $('menus').addEventListener('click', e => {
   const c = (e.target as HTMLElement).closest<HTMLElement>('[data-menu]')?.dataset.menu;
   if (!c || !x) return;
   if (!menu.hidden && menu.dataset.cual === c) cerrarMenu(); else abrirMenu(c);
 });
-barra.oninput = () => { arrastrando = true; pintar(); };
-barra.onchange = () => { arrastrando = false; $('fin').hidden = true; clearInterval(cuenta); motor.ir(Number(barra.value)); asomar(); };
+
+/** La foto de por donde pasas. Se piden de una en una y solo la última: así va al paso del dedo */
+const previas = new Map<number, string>();
+let pidiendo = false, quiere = -1;
+function olvidarPrevias() { for (const u of previas.values()) if (u) URL.revokeObjectURL(u); previas.clear(); quiere = -1; $('punta').hidden = true; }
+function ensenarPrevia() { const u = previas.get(quiere), i = $('punta').querySelector('img')!; if (u === undefined) return; i.hidden = !u; if (u && i.src !== u) i.src = u; }
+async function pedirPrevia(t: number) {
+  const v = x!.v, paso = Math.max(5, motor.dur / 150);   // unas 150 por vídeo, y no más de una cada 5 segundos
+  quiere = Math.floor(t / paso);
+  ensenarPrevia();
+  if (pidiendo) return;
+  pidiendo = true;
+  try {
+    while (x?.v === v && !$('punta').hidden && !previas.has(quiere)) {
+      const n = quiere;
+      let u = '';
+      try { const r = await fetch(`/fotograma/${v.id}?t=${(n * paso).toFixed(1)}`); if (r.ok) u = URL.createObjectURL(await r.blob()); } catch { /* sin foto queda la hora */ }
+      if (x?.v !== v) { if (u) URL.revokeObjectURL(u); break; }
+      previas.set(n, u);
+      ensenarPrevia();
+    }
+  } finally { pidiendo = false; }
+}
+/** El cartel de encima de la barra: la hora, el momento marcado si lo hay, y la foto */
+function asomarPunta(p: number) {
+  const t = p * motor.dur, e = $('punta'), m = x?.v.marcas?.find(m => Math.abs(m.t - t) < motor.dur * .006);
+  if (!x || !motor.dur) return;
+  e.hidden = false;
+  e.querySelector('span')!.textContent = m ? `${hora(m.t)} ${m.texto}` : hora(t);
+  if (modo !== 'mini') void pedirPrevia(t);
+  e.style.left = `clamp(0px, calc(${p * 100}% - ${e.offsetWidth / 2}px), calc(100% - ${e.offsetWidth}px))`;
+}
+barra.oninput = () => { arrastrando = true; asomarPunta(Number(barra.value) / (motor.dur || 1)); pintar(); };
+barra.onchange = () => { arrastrando = false; $('punta').hidden = true; $('fin').hidden = true; clearInterval(cuenta); motor.ir(Number(barra.value)); asomar(); };
 barra.onpointermove = e => {
-  if (e.pointerType === 'touch') return;
-  const r = barra.getBoundingClientRect(), p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), t = p * motor.dur;
-  const m = x?.v.marcas?.find(m => Math.abs(m.t - t) < motor.dur * .006);
-  $('punta').hidden = false;
-  $('punta').textContent = m ? `${hora(m.t)} ${m.texto}` : hora(t);
-  $('punta').style.left = `clamp(0px, calc(${p * 100}% - ${$('punta').offsetWidth / 2}px), calc(100% - ${$('punta').offsetWidth}px))`;
+  if (e.pointerType === 'touch') return;   // con el dedo, solo al arrastrar
+  const r = barra.getBoundingClientRect();
+  asomarPunta(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
 };
 barra.onpointerleave = () => { $('punta').hidden = true; };
 
@@ -368,7 +420,7 @@ addEventListener('keydown', e => {
   if (en.matches('button') && (tecla === ' ' || tecla === 'enter')) return;
   const hace: Record<string, () => void> = {
     ' ': alternar, k: alternar, arrowleft: () => saltar(-10), arrowright: () => saltar(10), arrowup: () => volumen(gustos.volumen + .05), arrowdown: () => volumen(gustos.volumen - .05),
-    f: () => $('completa').click(), i: () => $('mini').click(), m: mudo, n: () => $('otro').click(),
+    o: () => { if (!$('saltar').hidden) saltarIntro(); }, f: () => $('completa').click(), i: () => $('mini').click(), m: mudo, n: () => $('otro').click(),
     s: () => { const s = x!.sub ? '' : x!.f.subs[0]?.id ?? ''; void ponerSub(1, s); decir(s ? 'Subtítulos puestos' : 'Sin subtítulos'); },
     '<': () => velocidad(Math.max(.5, x!.velocidad - .25)), '>': () => velocidad(Math.min(2, x!.velocidad + .25)),
   };

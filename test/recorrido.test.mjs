@@ -22,7 +22,9 @@ after(() => app?.close());
 
 const video = () => p.evaluate(() => { const v = document.querySelector('#video'); return { t: v.currentTime, dur: v.duration, ancho: v.videoWidth, parado: v.paused, listo: v.readyState, src: v.src.slice(0, 5) }; });
 const espera = (f, x, ms = 15000) => p.waitForFunction(f, x, { timeout: ms, polling: 50 });
-const ver = async n => { await p.locator('#biblioteca .dale', { hasText: n }).evaluate(e => e.click()); await suena(); };
+const serie = () => p.evaluate(() => { if (document.querySelector('#serie').hidden) document.querySelector('#biblioteca .casilla.serie .dale').click(); });
+const ver = async n => { if (/E\d/.test(n)) await serie(); else await fuera(); await p.locator('#biblioteca .dale', { hasText: n }).evaluate(e => e.click()); await suena(); };
+const fuera = () => p.evaluate(() => { if (!document.querySelector('#serie').hidden) document.querySelector('#serie button').click(); });
 const suena = (desde = 0) => espera(d => { const v = document.querySelector('#video'); return v.readyState >= 3 && !v.paused && !v.seeking && v.currentTime > d + .3; }, desde);
 const ir = async t => { await p.evaluate(t => { const b = document.querySelector('#barra'); b.value = t; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); }, t); };
 const volver = () => p.evaluate(() => document.querySelector('#volver').click());
@@ -32,11 +34,19 @@ const llega = async (id, ms = 5000) => { for (let i = 0; i < ms / 100; i++) { if
 
 test('la biblioteca junta lo de todas las apps', async () => {
   const n = await p.locator('#biblioteca .casilla h3').allTextContents();
-  assert.deepEqual([...n].sort(), ['Jinx / victoria / 8-2-10', 'La Serie / T1 E1', 'La Serie / T1 E2', 'La vieja', 'Un vídeo bajado #1', 'rota']);
+  assert.deepEqual([...n].sort(), ['Jinx / victoria / 8-2-10', 'La Serie', 'La vieja', 'Un vídeo bajado #1', 'rota']);
   assert.deepEqual(await p.locator('#origenes span').allTextContents(), ['Todo 6', 'Download 1', 'Elo 1', 'Vídeos 4']);
-  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 5);
-  assert.match(await p.locator('#biblioteca .casilla', { hasText: 'La Serie / T1 E1' }).textContent(), /1:00 .*Log: viendo, vas por T1 E1, le pusiste un 8/);
+  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 4);
+  assert.match(await p.locator('#biblioteca .serie').textContent(), /La Serie2 episodiosLog: viendo, vas por T1 E1, le pusiste un 8/);
   await foto('inicio');
+  await serie();
+  assert.deepEqual(await p.locator('#biblioteca .casilla h3').allTextContents(), ['La Serie / T1 E1', 'La Serie / T1 E2']);
+  assert.equal(await p.locator('#serie .lleno').textContent(), 'Ver T1 E1');
+  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 2);
+  assert.match(await p.locator('#biblioteca .casilla', { hasText: 'T1 E11' }).textContent(), /1:00 .*Log: viendo/);
+  await foto('serie');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#biblioteca .casilla').count(), 5);
   await p.locator('#busca').fill('víeja');
   assert.equal(await p.locator('#biblioteca .casilla').count(), 1);
   await p.locator('#busca').fill('');
@@ -83,6 +93,38 @@ test('la imagen que sale es la de ese segundo', async () => {
   assert.equal(Object.entries(d).sort((a, b) => a[1] - b[1])[0][0], '47', JSON.stringify(d));
   await p.keyboard.press('k');
 });
+test('al pasar por la barra sale la imagen de ese momento', async () => {
+  await ir(5); await suena(5);
+  const r = await p.locator('#barra').boundingBox();
+  const pasar = async s => {
+    await p.mouse.move(r.x + r.width * (s + .4) / 60, r.y + r.height / 2);
+    await espera(s => { const i = document.querySelector('#punta img'); return document.querySelector('#punta span').textContent === '0:' + s && !i.hidden && i.complete && i.naturalWidth === 240; }, s);
+    await p.waitForTimeout(400);
+    return p.locator('#punta img').getAttribute('src');
+  };
+  const a = await pasar(20), b = await pasar(50);
+  assert.notEqual(a, b);
+  await foto('barra');
+  assert.equal(await pasar(20), a);   // la que ya tiene no la pide otra vez
+  await p.mouse.move(r.x, 5);
+  await espera(() => document.querySelector('#punta').hidden);
+});
+test('la intro se marca una vez y se salta', async () => {
+  await ir(10); await suena(10);
+  await menu('intro'); await pulsar('#menu', 'Empieza aquí');
+  await ir(28); await suena(28);
+  await p.locator('#menu button', { hasText: 'Acaba aquí' }).evaluate(e => e.click());
+  await foto('intro');
+  await menu('intro');
+  await ir(13); await suena(13);
+  await p.waitForSelector('#saltar:not([hidden])');
+  await foto('saltar');
+  await p.locator('#saltar').click();
+  await suena(28);
+  assert.ok((await video()).t < 33);
+  assert.ok(await p.locator('#saltar').isHidden());
+  await menu('intro'); await pulsar('#menu', 'Saltarla sola'); await menu('intro');
+});
 test('cambiar de audio sigue en el mismo sitio', async () => {
   await menu('audio');
   const t = (await video()).t;
@@ -99,7 +141,7 @@ test('al acabar pasa al siguiente episodio', async () => {
   await pulsar('#fin', 'Ver ya');
   await suena();
   assert.equal(await p.locator('#cabeza h2').textContent(), 'La Serie / T1 E2');
-  await ir(25); await suena(25);
+  await suena(28);   // la intro del segundo, sola: empieza en el 10 y va al 28
   await volver();
   assert.match(await p.locator('#biblioteca .casilla', { hasText: 'T1 E1Visto' }).textContent(), /Visto/);
 });
@@ -138,6 +180,7 @@ test('un enlace va a Atomic Download', async () => {
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'https://example.com/v?x=1');
 });
 test('uno roto lo dice y no se cuelga', async () => {
+  await fuera();
   await p.locator('#biblioteca .dale', { hasText: 'rota' }).evaluate(e => e.click());
   await p.waitForSelector('#aviso:not([hidden])');
   assert.match(await p.locator('#aviso').textContent(), /No encuentro imagen/);
@@ -159,9 +202,9 @@ test('mini y pantalla completa', async () => {
 test('sigue donde ibas aunque cierres, y se abre con un archivo', async () => {
   await app.close();
   await abrir(join(c.pelis, 'La.Serie.S01E02.1080p.mkv'));
-  await suena(24);
+  await suena(27);
   const v = await video();
-  assert.ok(v.t > 24 && v.t < 34, `va por ${v.t}`);
+  assert.ok(v.t > 27 && v.t < 45, `va por ${v.t}`);
 });
 test('el aviso de versión nueva y las novedades', async () => {
   await volver();

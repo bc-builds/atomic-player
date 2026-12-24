@@ -82,6 +82,17 @@ class Videos(private val ctx: Context) {
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
 
+    // ---- la imagen de un momento, para la barra. El lector se queda abierto mientras sea el mismo vídeo ----
+    private var lector: Pair<String, MediaMetadataRetriever>? = null
+    @Synchronized
+    fun fotograma(id: String, t: Double): ByteArray {
+        if (lector?.first != id) { soltar(); lector = id to MediaMetadataRetriever().apply { setDataSource(ctx, uri(id)) } }
+        val b = lector!!.second.getScaledFrameAtTime((t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240) ?: throw IOException("sin imagen")
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+    }
+    @Synchronized
+    fun soltar() { lector?.second?.release(); lector = null }
+
     // ---- subtítulos cargados a mano: Android no deja mirar los que haya al lado, así que se guardan aquí para la próxima ----
     private fun carpeta(id: String): File {
         var clave = id

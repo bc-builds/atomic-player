@@ -20,6 +20,11 @@ export function recordar(v: Video, x: Partial<Recuerdo>) {
 export function olvidar(v: Video) { delete recuerdos[clave(v)]; guardar('recuerdos', recuerdos); }
 export function gusto(x: Partial<Gustos>) { Object.assign(gustos, x); guardar('gustos', gustos); }
 export const aMedias = (v: Video) => { const r = recuerdo(v); return !!r && !r.visto && r.t > 15; };
+/** Dónde está la intro de cada serie. Se marca una vez y vale para todos sus episodios */
+export interface Intro { de: number; a: number; sola?: boolean }
+const intros = leer<Record<string, Intro>>('intros', {});
+export const intro = (serie: string): Intro | undefined => intros[serie];
+export function ponerIntro(serie: string, x: Intro | null) { if (x) intros[serie] = x; else delete intros[serie]; guardar('intros', intros); }
 /** La última novedad que ya has leído. 0 si nunca se ha apuntado: recién instalada */
 export const leida = () => leer('novedades', { n: 0 }).n;
 export const apuntarLeida = (n: number) => guardar('novedades', { n });

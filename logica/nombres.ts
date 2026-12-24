@@ -45,6 +45,23 @@ export function siguiente(v: Video, todos: Video[]): Video | null {
   return van && ((van.t.temporada === t.temporada && van.t.episodio === t.episodio! + 1) || (van.t.temporada === t.temporada! + 1 && van.t.episodio === 1)) ? van.x : null;
 }
 
+/** Una serie con todos sus episodios, en orden */
+export interface Serie { clave: string; titulo: string; videos: Video[] }
+/** «La Serie» y «la.serie» son la misma. '' si el vídeo no es un episodio */
+export const claveSerie = (v: Video) => { const t = leerNombre(v.nombre); return v.titulo || t.episodio === undefined ? '' : normal(t.titulo); };
+/** Junta los episodios de cada serie en el sitio del primero que salga. Uno suelto se queda suelto */
+export function agrupar(videos: Video[]): (Video | Serie)[] {
+  const series = new Map<string, Serie>(), salen: (Video | Serie)[] = [];
+  for (const v of videos) {
+    const clave = claveSerie(v), ya = series.get(clave);
+    if (!clave) salen.push(v);
+    else if (ya) ya.videos.push(v);
+    else { const s = { clave, titulo: leerNombre(v.nombre).titulo, videos: [v] }; series.set(clave, s); salen.push(s); }
+  }
+  const orden = (v: Video) => { const t = leerNombre(v.nombre); return t.temporada! * 1000 + t.episodio!; };
+  return salen.map(x => { if (!('videos' in x)) return x; x.videos.sort((a, b) => orden(a) - orden(b)); return x.videos.length > 1 ? x : x.videos[0]; });
+}
+
 const IDIOMAS: [string, string, ...string[]][] = [['es', 'Español', 'spa', 'esp', 'cas', 'spanish', 'castellano', 'es-es', 'es-419', 'lat'], ['ca', 'Catalán', 'cat'], ['en', 'Inglés', 'eng', 'english'], ['fr', 'Francés', 'fra', 'fre', 'french'],
   ['it', 'Italiano', 'ita'], ['pt', 'Portugués', 'por', 'pt-br'], ['de', 'Alemán', 'ger', 'deu'], ['ja', 'Japonés', 'jpn', 'jp'], ['ko', 'Coreano', 'kor'], ['zh', 'Chino', 'chi', 'zho'], ['ru', 'Ruso', 'rus'], ['gl', 'Gallego', 'glg'], ['eu', 'Euskera', 'eus', 'baq']];
 /** «spa», «esp» o «es» son todos «es» */

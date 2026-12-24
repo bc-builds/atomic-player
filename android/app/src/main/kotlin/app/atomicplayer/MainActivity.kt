@@ -121,6 +121,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         hilos.shutdown()
         cine.soltar()
+        videos.soltar()
         web.destroy()
         super.onDestroy()
     }
@@ -135,6 +136,7 @@ class MainActivity : Activity() {
             val ruta = r.url.path.orEmpty()
             return try {
                 if (ruta.startsWith("/foto/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.foto(ruta.substringAfterLast('/'))))
+                if (ruta.startsWith("/fotograma/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.fotograma(ruta.substringAfterLast('/'), r.url.getQueryParameter("t")?.toDoubleOrNull() ?: 0.0)))
                 val archivo = if (ruta == "/") "index.html" else ruta.removePrefix("/")
                 val tipo = when (archivo.substringAfterLast('.')) {
                     "html" -> "text/html"

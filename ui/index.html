@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'">
 <title>Atomic Player</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="stylesheet" href="base.css">
@@ -31,6 +31,7 @@
     <h2 class="banda titulo">Biblioteca</h2>
     <div class="filtros"><div class="opciones" id="origenes" role="radiogroup" aria-label="De dónde"></div>
       <input id="busca" type="search" placeholder="Buscar" aria-label="Buscar en la biblioteca" autocomplete="off" spellcheck="false"></div>
+    <div id="serie" hidden><button class="accion">← Todo</button><h3></h3><button class="accion lleno"></button></div>
     <div class="casillas"></div>
     <p class="nada" hidden><span class="banda"></span></p>
     <button id="mas" class="accion" hidden>Ver más</button>
@@ -50,13 +51,14 @@
   <div id="fin" class="panel" hidden><h2></h2><div class="grupo"></div></div>
   <div id="mando" class="controles">
     <div id="menu" class="panel" hidden></div>
+    <button id="saltar" class="accion lleno" hidden>Saltar intro</button>
     <div class="linea"><span id="van">0:00</span>
-      <div class="avance"><i></i><div id="marcas" aria-hidden="true"></div><input id="barra" type="range" min="0" max="1" step="any" value="0" aria-label="Por dónde vas"><output id="punta" hidden></output></div>
+      <div class="avance"><i></i><div id="marcas" aria-hidden="true"></div><input id="barra" type="range" min="0" max="1" step="any" value="0" aria-label="Por dónde vas"><output id="punta" hidden><img alt="" hidden><span></span></output></div>
       <span id="total">0:00</span></div>
     <div class="botones">
       <div class="grupo"><button class="accion lleno" id="dale" aria-label="Reproducir"></button><button class="accion" id="atras" aria-label="Diez segundos atrás">−10</button><button class="accion" id="alante" aria-label="Diez segundos adelante">+10</button><button class="accion" id="otro" hidden>Siguiente</button></div>
       <label id="volumen" hidden><button class="accion" type="button" id="mudo">Vol</button><span class="avance"><i></i><input type="range" min="0" max="1" step=".05" aria-label="Volumen"></span></label>
-      <div class="grupo" id="menus"><button class="accion" data-menu="subs">Subs</button><button class="accion" data-menu="audio" hidden>Audio</button><button class="accion" data-menu="velocidad">1×</button><button class="accion" data-menu="atomic">Atomic</button><button class="accion" id="mini" hidden>Mini</button><button class="accion" id="completa" hidden>Completa</button></div>
+      <div class="grupo" id="menus"><button class="accion" data-menu="subs">Subs</button><button class="accion" data-menu="audio" hidden>Audio</button><button class="accion" data-menu="intro" hidden>Intro</button><button class="accion" data-menu="velocidad">1×</button><button class="accion" data-menu="atomic">Atomic</button><button class="accion" id="mini" hidden>Mini</button><button class="accion" id="completa" hidden>Completa</button></div>
     </div>
   </div>
 </section>

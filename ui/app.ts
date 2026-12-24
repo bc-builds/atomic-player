@@ -1,14 +1,14 @@
-import { hora, nombreDe, normal } from '../logica/nombres';
+import { agrupar, capitulo, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
 import { ORIGEN, ORIGENES, type AppAtomic, type AppId, type EnLog, type Origen, type Video } from '../logica/tipos';
 import { $, avisar, boton, crear, opciones } from './dom';
 import { aMedias, apuntarLeida, leida, olvidar, recuerdo } from './memoria';
 import { NOVEDADES } from './novedades';
 import { movil, puente, type Novedad } from './puente';
-import { anadirSub, atras, decir, resumenLog, ver, viendo } from './reproductor';
+import { anadirSub, atras as atrasEnCine, decir, resumenLog, ver, viendo } from './reproductor';
 
 const DE_UNA = 60;
 let videos: Video[] = [], log: EnLog[] = [], apps: AppAtomic[] = [];
-let filtro: Origen | 'todo' = 'todo', enseno = DE_UNA;
+let filtro: Origen | 'todo' = 'todo', enseno = DE_UNA, serie = '';
 const peso = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 const fallar = (e: Error) => { if (viendo()) decir(e.message, true); else { avisar(e.message); $('aviso').scrollIntoView({ block: 'nearest' }); } };
 const abrir = (v: Video) => { avisar(); const y = scrollY; void ver(v, videos, () => { pintar(); scrollTo(0, y); void cargar(); }).catch(fallar); };
@@ -25,6 +25,37 @@ async function ponerFoto(e: HTMLElement) {
     await img.decode();
     e.classList.add('confoto');
   } catch { /* sin foto se queda en negro, que también vale */ }
+}
+
+/** Por dónde seguir una serie: el que dejaste a medias, el que va detrás del último que viste o el primero sin ver */
+function leToca(s: Serie): Video {
+  const ultimo = s.videos.filter(recuerdo).sort((a, b) => recuerdo(b)!.cuando - recuerdo(a)!.cuando)[0], r = ultimo && recuerdo(ultimo);
+  return (r && (r.visto ? siguiente(ultimo, s.videos) : ultimo)) || s.videos.find(v => !recuerdo(v)?.visto) || s.videos[0];
+}
+function casillaSerie(s: Serie) {
+  const toca = leToca(s), e = crear('article', 'casilla serie'), trama = crear('div', 'trama'), img = crear('img'), h = crear('h3'), b = crear('button', 'dale'), vistos = s.videos.filter(v => recuerdo(v)?.visto).length;
+  e.dataset.id = toca.id;
+  img.alt = '';
+  trama.append(img);
+  b.type = 'button';
+  b.append(crear('span', 'banda', s.titulo));
+  b.onclick = () => abrirSerie(s.clave);
+  h.append(b);
+  const pie = crear('p', 'datos');
+  if (vistos === s.videos.length) pie.append(crear('span', 'visto', 'Vista'));
+  pie.append(crear('span', 'banda', `${s.videos.length} episodios` + (vistos && vistos < s.videos.length ? ` / te quedan ${s.videos.length - vistos}` : '')));
+  const l = resumenLog(toca, log);
+  if (l) pie.append(crear('span', 'banda enlog', l.replace('En Atomic Log: ', 'Log: ')));
+  e.append(trama, h, pie);
+  ojo.observe(e);
+  return e;
+}
+function abrirSerie(clave: string) {
+  serie = clave;
+  enseno = DE_UNA;
+  pintar();
+  $('biblioteca').scrollIntoView({ block: 'start' });
+  (clave ? $('serie').querySelector('button') : $('busca'))?.focus({ preventScroll: true });
 }
 
 function casilla(v: Video, seguir = false) {
@@ -59,17 +90,27 @@ function pintar() {
   const con = ORIGENES.filter(o => videos.some(v => v.origen === o)), busca = normal($<HTMLInputElement>('busca').value);
   if (filtro !== 'todo' && !con.includes(filtro)) filtro = 'todo';
   $('biblioteca').hidden = !videos.length;
-  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; pintar(); });
+  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = ''; pintar(); });
   const teniaFoco = $('origenes').contains(document.activeElement);
   $('origenes').replaceChildren(...o.lastElementChild!.children);
   if (teniaFoco) $('origenes').querySelector<HTMLElement>(':checked')?.focus();
   $('origenes').hidden = con.length < 2;
   const van = videos.filter(v => (filtro === 'todo' || v.origen === filtro) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
-  $('biblioteca').querySelector('.casillas')!.replaceChildren(...van.slice(0, enseno).map(v => casilla(v)));
+  const todas = agrupar(van), dentro = todas.find((x): x is Serie => 'videos' in x && x.clave === serie);
+  if (!dentro) serie = '';
+  const salen = dentro ? dentro.videos : todas, cabeza = $('serie');
+  cabeza.hidden = !dentro;
+  if (dentro) {
+    const toca = leToca(dentro), dale = cabeza.lastElementChild as HTMLButtonElement;
+    cabeza.querySelector('h3')!.textContent = dentro.titulo;
+    dale.textContent = `${aMedias(toca) ? 'Seguir' : 'Ver'} ${capitulo(leerNombre(toca.nombre))}`;
+    dale.onclick = () => abrir(toca);
+  }
+  $('biblioteca').querySelector('.casillas')!.replaceChildren(...salen.slice(0, enseno).map(x => 'videos' in x ? casillaSerie(x) : casilla(x)));
   const nada = $('biblioteca').querySelector<HTMLElement>('.nada')!;
   nada.hidden = !!van.length;
   nada.firstElementChild!.textContent = 'No hay ninguno que se llame así.';
-  $('mas').hidden = van.length <= enseno;
+  $('mas').hidden = salen.length <= enseno;
 }
 
 // ---- las otras apps ----
@@ -130,6 +171,7 @@ const abiertos = () => void puente.abiertos().then(recibir, fallar);
 
 $('abrir').onclick = () => void puente.elegir().then(recibir, fallar);
 $('busca').oninput = () => { enseno = DE_UNA; pintar(); };
+$('serie').querySelector('button')!.onclick = () => abrirSerie('');
 $('mas').onclick = () => { enseno += DE_UNA; pintar(); };
 $('anadir').onclick = () => void puente.anadirCarpeta!().then(s => { if (s) void cargar(); }, fallar);
 $('permiso').querySelector('button')!.onclick = () => void puente.pedirPermiso!().then(() => cargar(), fallar);
@@ -138,6 +180,8 @@ let mirado = Date.now();
 const volver = () => { if (Date.now() - mirado > 2000 && !viendo()) { mirado = Date.now(); void cargar(); void mirarApps(); } };
 addEventListener('focus', volver);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) volver(); });
+const atras = () => { if (atrasEnCine()) return true; if (!serie) return false; abrirSerie(''); return true; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !viendo() && serie && !e.defaultPrevented) abrirSerie(''); });
 Object.assign(window, { atras });   // el botón de atrás de Android
 
 if (puente.registrar) {

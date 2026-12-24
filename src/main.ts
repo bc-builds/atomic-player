@@ -12,7 +12,7 @@ import { Actualizador, LISTA } from './actualizar';
 import { apps, pasar } from './apps';
 import { Aviso } from './aviso';
 import { buscar, enLog, fichar, idDe, origenDe, subsDe } from './biblioteca';
-import { contar, correr, flujo, pararFlujo, pararTodo } from './ffmpeg';
+import { contar, correr, flujo, fotograma, pararFlujo, pararTodo } from './ffmpeg';
 
 const UI = join(__dirname, 'ui');
 let ventana: BrowserWindow | null = null;
@@ -163,7 +163,7 @@ ipcMain.handle('pedir', async (ev, que: string, ...datos: unknown[]) => {
 });
 
 // Por dónde vas y tus gustos. En un archivo y al momento: así no se pierde aunque cierres justo después
-const MEMORIA = ['recuerdos', 'gustos', 'novedades'];
+const MEMORIA = ['recuerdos', 'gustos', 'novedades', 'intros'];
 ipcMain.on('memoria', (ev, k: string, texto?: string) => {
   let r: string | null = null;
   if (ev.sender === ventana?.webContents && MEMORIA.includes(k)) try {
@@ -210,10 +210,11 @@ void app.whenReady().then(() => {
   session.defaultSession.setSpellCheckerEnabled(false);   // si no, baja diccionarios de Google
   for (const d of ['fotos', 'subs']) mkdirSync(enDatos(d), { recursive: true });
   protocol.handle('app', async pet => {
-    const u = new URL(pet.url), p = decodeURIComponent(u.pathname), [, que, id] = /^\/(foto|video|flujo)\/([0-9a-f]{16})$/.exec(p) ?? [];
+    const u = new URL(pet.url), p = decodeURIComponent(u.pathname), [, que, id] = /^\/(foto|fotograma|video|flujo)\/([0-9a-f]{16})$/.exec(p) ?? [];
     try {
       if (que === 'video') return trozo(ruta(id), pet.headers.get('range'));
       if (que === 'foto') { const f = enDatos('fotos', await firma(id) + '.jpg'); return existsSync(f) ? net.fetch(pathToFileURL(f).href) : new Response(null, { status: 404 }); }
+      if (que === 'fotograma') return new Response(new Uint8Array(await fotograma(ruta(id), Math.max(0, Number(u.searchParams.get('t')) || 0))), { headers: { 'Content-Type': 'image/jpeg' } });
       if (que === 'flujo') {
         const x = await mirar(id), t = Number(u.searchParams.get('t')) || 0, a = Number(u.searchParams.get('a')) || 0;
         return new Response(flujo(ruta(id), Math.max(0, t), Math.trunc(a), x.copia && u.searchParams.get('c') !== '0'), { headers: { 'Content-Type': 'video/mp4' } });

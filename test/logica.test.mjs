@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
+import { agrupar, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
 import { aTexto, enEl, leerSubs } from '../dist/logica/subtitulos.mjs';
 import { leerFfmpeg } from '../dist/logica/mirar.mjs';
 
@@ -22,6 +22,11 @@ test('el siguiente es el que toca, no otro', () => {
   assert.equal(siguiente(v[1], v), null);   // falta el 3
   assert.equal(siguiente(v[2], v).id, '3');   // cambia de temporada
   assert.equal(siguiente({ id: 'x', nombre: 'Peli.mkv' }, v), null);
+});
+test('las series van juntas y en orden', () => {
+  const v = ['Dark.S01E10.mkv', 'Peli.mkv', 'dark 1x02.mp4', 'Suelta.S01E01.mkv', 'Dark.S02E01.mkv'].map((nombre, i) => ({ id: String(i), nombre }));
+  v.push({ id: 'elo', nombre: 'Jinx S01E01.mp4', titulo: 'Jinx / victoria' });
+  assert.deepEqual(agrupar(v).map(x => x.videos ? [x.titulo, ...x.videos.map(y => y.id)] : x.id), [['Dark', '2', '0', '4'], '1', '3', 'elo']);   // una suelta no hace grupo
 });
 test('subtítulos de cada vídeo', () => {
   assert.equal(idiomaDeSub('Peli.mkv', 'Peli.es.srt'), 'es');

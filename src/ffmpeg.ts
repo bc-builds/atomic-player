@@ -27,6 +27,17 @@ export function correr(args: string[], tope = 60_000): Promise<{ codigo: number 
 }
 export const contar = async (ruta: string) => (await correr(['-i', ruta])).dicho;
 
+/** La imagen más cercana a ese segundo, en pequeño. Sin buscarla exacta: así sale al momento */
+export function fotograma(ruta: string, t: number): Promise<Buffer> {
+  return new Promise((ok, mal) => {
+    const p = lanzar(['-v', 'error', '-ss', String(t), '-noaccurate_seek', '-i', ruta, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '6', '-f', 'mjpeg', 'pipe:1']), trozos: Buffer[] = [], reloj = setTimeout(() => p.kill('SIGKILL'), 8000);
+    p.stdout!.on('data', d => trozos.push(d));
+    p.stderr!.resume();
+    p.on('error', mal);
+    p.on('close', () => { clearTimeout(reloj); if (trozos.length) ok(Buffer.concat(trozos)); else mal(Error('sin imagen')); });
+  });
+}
+
 let sonando: ChildProcess | null = null;
 /** El vídeo desde un segundo, en trozos de mp4 que Chromium entiende. Los tiempos son los del archivo, no empiezan de cero */
 export function flujo(ruta: string, desde: number, audio: number, copia: boolean): ReadableStream {
