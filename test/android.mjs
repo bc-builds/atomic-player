@@ -1,0 +1,130 @@
+// En un emulador con la app de pruebas ya instalada: le mete vídeos, los pone, los mueve y mira que se vean de verdad. FOTOS=carpeta guarda capturas
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _android } from 'playwright-core';
+
+const APP = 'app.atomicplayer', M = mkdtempSync(join(tmpdir(), 'android-')), sh = (...a) => execFileSync(a[0], a.slice(1), { encoding: 'utf8' }), adb = (...a) => sh('adb', ...a);
+const captura = () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 });
+const foto = n => { if (process.env.FOTOS) writeFileSync(join(process.env.FOTOS, `movil-${n}.png`), captura()); };
+/** El color de en medio de la pantalla */
+const color = () => { writeFileSync(join(M, 'c.png'), captura()); return [...execFileSync('ffmpeg', ['-v', 'error', '-i', join(M, 'c.png'), '-vf', 'crop=8:8,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]; };
+
+// ---- las muestras: el color cambia cada 20 segundos, para saber por dónde va la imagen ----
+const srt = (...f) => f.map(([a, b, t], i) => `${i + 1}\n00:00:${String(a).padStart(2, '0')},000 --> 00:00:${String(b).padStart(2, '0')},000\n${t}\n`).join('\n');
+writeFileSync(join(M, 'es.srt'), srt([0, 19, 'Hola, qué tal'], [20, 60, 'Ya son veinte']));
+writeFileSync(join(M, 'fr.srt'), srt([0, 60, 'Bonjour']));
+const tramo = c => ['-f', 'lavfi', '-i', `color=${c}:s=320x180:r=12:d=20`], pista = f => ['-f', 'lavfi', '-i', `sine=${f}:d=60`];
+const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '24'];
+for (const n of [1, 2]) sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), ...pista(880), '-i', join(M, 'es.srt'), '-i', join(M, 'fr.srt'), '-filter_complex', '[0][1][2]concat=n=3[v]',
+  '-map', '[v]', '-map', '3', '-map', '4', '-map', '5', '-map', '6', ...h264, '-c:a', 'ac3', '-c:s', 'srt', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn', '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=fra', join(M, `La.Serie.S01E0${n}.mkv`));
+sh('ffmpeg', '-v', 'error', ...tramo('blue'), ...pista(440), '-shortest', ...h264, '-c:a', 'aac', join(M, 'bajado.mp4'));
+writeFileSync(join(M, 'rota.mp4'), 'esto no es un video');
+
+// hace de GitHub: la más nueva solo trae el instalador de Windows, así que toca la otra
+const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.env.GITHUB_REPOSITORY ?? 'bc-builds/atomic-player'}/releases?`) ? JSON.stringify([
+  { tag_name: 'v0.99.0', assets: [{ name: 'Atomic-Player-Instalador-0.99.0.exe', browser_download_url: 'https://github.com/x.exe' }] },
+  ...['0.9.9', '0.9.10'].map(v => ({ tag_name: 'v' + v, assets: ['arm64-v8a', 'x86_64'].map(a => ({ name: `Atomic-Player-${v}-${a}.apk`, browser_download_url: `https://github.com/bc-builds/${v}-${a}.apk` })) })),
+]) : '[]')).listen(8124);
+
+// ---- recién instalada y sin permiso ----
+adb('shell', `pm clear ${APP}`);
+adb('shell', 'settings put global hide_error_dialogs 1');   // que no salga nada del propio emulador por medio
+for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
+adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
+let p;
+const [movil] = await _android.devices();
+// los de Playwright para mirar si algo se ve no van en un WebView viejo
+const espera = (f, x, q = p) => q.waitForFunction(f, x, { polling: 300 }), hay = (s, q = p) => espera(s => document.querySelector(s)?.getClientRects().length, s, q), texto = s => p.evaluate(s => document.querySelector(s).innerText, s);
+const abrir = async () => { adb('shell', `am start -W -n ${APP}/.MainActivity`); const p = await (await movil.webView({ pkg: APP }, { timeout: 120000 })).page(); p.on('console', m => { if (m.type() === 'error') console.log('consola:', m.text().slice(0, 300)); }); p.setDefaultTimeout(process.env.LENTO ? 180000 : 40000); await hay('body[data-listo]', p); return p; };
+p = await abrir();
+const bien = t => console.log('ok:', t);
+// un toque de los de JS: con la app dibujando un vídeo por software, los de Playwright esperan de más
+const pulsa = s => p.evaluate(s => document.querySelector(s).click(), s), dice = (s, t) => espera(([s, t]) => document.querySelector(s)?.innerText.includes(t), [s, t]);
+console.log('WebView', await p.evaluate(() => navigator.userAgent.match(/Chrome\/\d+/)[0]));
+await hay('#permiso:not([hidden])');
+assert.equal(await p.evaluate(() => !document.querySelector('#nuevo').hidden), false);
+foto('sin-permiso');
+bien('sin permiso lo pide, y recién instalada no cuenta novedades');
+adb('shell', `pm grant ${APP} android.permission.${Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33 ? 'READ_MEDIA_VIDEO' : 'READ_EXTERNAL_STORAGE'}`);
+await pulsa('#permiso button');
+await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 4);
+const origenes = await texto('#origenes');
+assert.match(origenes, /Todo 4/); assert.match(origenes, /Download 1/);
+await hay('#biblioteca .casilla.confoto');
+await p.evaluate(() => document.querySelector('#biblioteca').scrollIntoView()); foto('biblioteca');
+bien('la biblioteca, con fotos y lo de Atomic Download aparte');
+await dice('#novedad p', 'Hay versión nueva: 0.9.10');
+bien('avisa de la versión nueva que trae APK, no de la de Windows');
+assert.equal(await p.evaluate(() => fetch('https://github.com/').then(r => r.status, () => 'sin red')), 'sin red');
+
+// ---- un mkv con AC3 y todo dentro ----
+const casilla = t => p.evaluate(t => [...document.querySelectorAll('#biblioteca .dale')].find(b => b.innerText.includes(t)).click(), t);
+const hora = () => p.evaluate(() => Number(document.querySelector('#barra').value)), hasta = t => espera(t => Number(document.querySelector('#barra').value) >= t, t);
+const va = async (t, [r, g, b], que) => { let c; for (let i = 0; i < (process.env.LENTO ? 80 : 20); i++) { c = color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return bien(`${que}: ${c}`); await p.waitForTimeout(500); } assert.fail(`${que}: se ve ${c}`); };
+await casilla('T1 E1');
+await hasta(1);
+await dice('#letra1', 'Hola, qué tal');   // hablan en inglés: los pone en español sin preguntar
+await va(1, [1, 0, 0], 'se ve la imagen por detrás de la página');
+foto('viendo');
+await pulsa('[data-menu=audio]');
+assert.match(await texto('#menu'), /Inglés[^]*Japonés/);
+await p.evaluate(() => document.querySelectorAll('#menu input')[1].click());
+await pulsa('[data-menu=subs]');
+assert.match(await texto('#menu'), /Español[^]*Francés/);
+foto('menu');
+await p.evaluate(() => document.querySelectorAll('#menu input[name=sub]')[2].click());
+await dice('#letra1', 'Bonjour');
+bien('cambia de audio y de subtítulos');
+await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 45; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); });
+await hasta(45.5);
+await va(45, [0, 0, 1], 'salta a otro sitio y la imagen es la de ese segundo');
+await pulsa('#dale');
+await espera(() => document.querySelector('#dale').dataset.parado === 'true');
+const parado = await hora(); await p.waitForTimeout(1500); assert.ok(Math.abs(await hora() - parado) < .3);
+bien('la pausa para');
+adb('shell', 'input keyevent BACK');
+await hay('#seguir .casilla');
+bien('atrás vuelve al inicio, con el vídeo en Seguir viendo');
+
+// ---- cerrarla del todo y seguir ----
+await p.waitForTimeout(1000);
+adb('shell', `am force-stop ${APP}`);
+p = await abrir();
+await p.evaluate(() => document.querySelector('#seguir .dale').click());
+await hasta(44);
+assert.ok(await hora() < 55);
+bien('sigue donde ibas aunque se cierre a la fuerza');
+await p.evaluate(() => { const b = document.querySelector('#barra'); b.value = 58; b.dispatchEvent(new Event('change')); });
+await dice('#fin h2', 'T1 E2');
+await pulsa('#fin button');
+await dice('#cabeza h2', 'T1 E2');
+await hasta(1);
+bien('al acabar pasa al siguiente');
+
+// ---- la ventana pequeña ----
+await pulsa('#mini');
+await hay('body.pequeno');
+await p.waitForTimeout(1500); foto('pequeno');
+assert.match(adb('shell', 'dumpsys activity activities'), /mWindowingMode=pinned|windowingMode=pinned|mode=pinned/i);
+const enPequeno = await hora(); await hasta(enPequeno + 1);
+bien('sigue en la ventana pequeña');
+
+// ---- abierto desde otra app ----
+const n = /_id=(\d+)/.exec(adb('shell', `content query --uri content://media/external/video/media --projection _id --where "_display_name='bajado.mp4'"`))[1];
+adb('shell', `am start -W -n ${APP}/.MainActivity -a android.intent.action.VIEW -d content://media/external/video/media/${n} -t video/mp4`);
+await dice('#cabeza h2', 'bajado');
+await hasta(1);
+await hay('body:not(.pequeno)');
+bien('se abre desde otra app');
+await pulsa('#volver');
+await casilla('rota');
+await dice('#dicho', 'No puedo con este vídeo');
+bien('uno roto lo dice');
+await pulsa('#volver');
+await movil.close();
+github.close();
+console.log('TODO BIEN');

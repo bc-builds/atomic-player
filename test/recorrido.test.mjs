@@ -1,0 +1,184 @@
+// Abre la app de verdad y la usa: biblioteca, reproducir de todo, subtítulos, seguir donde ibas y las otras apps
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { _electron } from 'playwright-core';
+import { casa } from './casa.mjs';
+
+const raiz = join(import.meta.dirname, '..'), FOTOS = process.env.FOTOS;
+if (FOTOS) mkdirSync(FOTOS, { recursive: true });
+let c, app, p;
+const foto = n => FOTOS && p.screenshot({ path: join(FOTOS, n + '.png') });
+const abrir = async (...mas) => {
+  app = await _electron.launch({ args: [raiz, '--no-sandbox', ...mas], env: c.env });
+  app.process().stderr.on('data', d => { if (/ffmpeg:|Error/.test(d) && !/dbus|gpu|vaapi|gl_/i.test(d)) console.log('   main:', String(d).slice(0, 300)); });
+  p = await app.firstWindow();
+  p.on('console', m => { if (m.type() === 'error') console.log('   consola:', m.text().slice(0, 300)); });
+  await p.waitForSelector('body[data-listo]');
+};
+before(async () => { c = await casa(); await abrir(); });
+after(() => app?.close());
+
+const video = () => p.evaluate(() => { const v = document.querySelector('#video'); return { t: v.currentTime, dur: v.duration, ancho: v.videoWidth, parado: v.paused, listo: v.readyState, src: v.src.slice(0, 5) }; });
+const espera = (f, x, ms = 15000) => p.waitForFunction(f, x, { timeout: ms, polling: 50 });
+const ver = async n => { await p.locator('#biblioteca .dale', { hasText: n }).evaluate(e => e.click()); await suena(); };
+const suena = (desde = 0) => espera(d => { const v = document.querySelector('#video'); return v.readyState >= 3 && !v.paused && !v.seeking && v.currentTime > d + .3; }, desde);
+const ir = async t => { await p.evaluate(t => { const b = document.querySelector('#barra'); b.value = t; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); }, t); };
+const volver = () => p.evaluate(() => document.querySelector('#volver').click());
+const menu = q => p.evaluate(q => document.querySelector(`[data-menu=${q}]`).click(), q);
+const pulsar = (donde, t) => p.locator(donde).getByText(t, { exact: true }).first().evaluate(e => (e.closest('label')?.querySelector('input') ?? e).click());
+const llega = async (id, ms = 5000) => { for (let i = 0; i < ms / 100; i++) { if (existsSync(join(c.apps, id + '.txt'))) return readFileSync(join(c.apps, id + '.txt'), 'utf8').trim(); await new Promise(r => setTimeout(r, 100)); } throw Error('No ha llegado nada a ' + id); };
+
+test('la biblioteca junta lo de todas las apps', async () => {
+  const n = await p.locator('#biblioteca .casilla h3').allTextContents();
+  assert.deepEqual([...n].sort(), ['Jinx / victoria / 8-2-10', 'La Serie / T1 E1', 'La Serie / T1 E2', 'La vieja', 'Un vídeo bajado #1', 'rota']);
+  assert.deepEqual(await p.locator('#origenes span').allTextContents(), ['Todo 6', 'Download 1', 'Elo 1', 'Vídeos 4']);
+  await espera(() => document.querySelectorAll('#biblioteca .confoto').length === 5);
+  assert.match(await p.locator('#biblioteca .casilla', { hasText: 'La Serie / T1 E1' }).textContent(), /1:00 .*Log: viendo, vas por T1 E1, le pusiste un 8/);
+  await foto('inicio');
+  await p.locator('#busca').fill('víeja');
+  assert.equal(await p.locator('#biblioteca .casilla').count(), 1);
+  await p.locator('#busca').fill('');
+  await pulsar('#origenes', 'Elo 1');
+  assert.equal(await p.locator('#biblioteca .casilla').count(), 1);
+  await pulsar('#origenes', 'Todo 6');
+});
+test('un mp4 normal va directo y se puede mover', async () => {
+  await ver('Un vídeo bajado');
+  assert.equal((await video()).src, 'app:/');
+  await ir(20);
+  await suena(20);
+  await volver();
+  assert.match(await p.locator('#seguir').textContent(), /Un vídeo bajado #1.*Quedan 0:0\d/);
+});
+test('un mkv con AC3 se convierte al vuelo, con los tiempos bien', async () => {
+  await ver('La Serie / T1 E1');
+  let v = await video();
+  assert.equal(v.src, 'blob:');
+  assert.equal(v.ancho, 640);
+  assert.equal(await p.locator('#total').textContent(), '1:00');
+  await espera(() => document.querySelector('#letra1').textContent === 'Hola, qué tal');   // hablan inglés: español puesto solo
+  await ir(33);
+  await suena(33);
+  await espera(() => /Ya son treinta/.test(document.querySelector('#letra1').textContent));
+  await menu('subs');
+  await pulsar('#menu fieldset:nth-child(2)', 'Francés');
+  await espera(() => document.querySelector('#letra2').textContent === 'Déjà trente');
+  await foto('dos-subtitulos');
+  await menu('subs');
+  await foto('viendo');
+});
+test('la imagen que sale es la de ese segundo', async () => {
+  // testsrc2 lleva el reloj pintado: se compara con el mismo fotograma sacado aparte
+  await p.keyboard.press('k');
+  await ir(47.02);
+  await espera(() => { const v = document.querySelector('#video'); return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - 47.02) < .1; });
+  await p.waitForTimeout(400);
+  const { execFileSync } = await import('node:child_process');
+  const saca = t => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', join(c.pelis, 'La.Serie.S01E01.1080p.mkv'), '-frames:v', '1', '-vf', 'scale=160:90', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  const real = Buffer.from(await p.evaluate(() => { const k = document.createElement('canvas'); k.width = 160; k.height = 90; const x = k.getContext('2d'); x.drawImage(document.querySelector('#video'), 0, 0, 160, 90); const d = x.getImageData(0, 0, 160, 90).data; return Array.from({ length: 14400 }, (_, i) => Math.round(d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114)); }));
+  const dif = b => b.reduce((s, x, i) => s + Math.abs(x - real[i]), 0) / b.length;
+  const d = Object.fromEntries([45, 46, 46.5, 47, 47.5, 48, 49].map(t => [t, dif(saca(t))]));
+  assert.equal(Object.entries(d).sort((a, b) => a[1] - b[1])[0][0], '47', JSON.stringify(d));
+  await p.keyboard.press('k');
+});
+test('cambiar de audio sigue en el mismo sitio', async () => {
+  await menu('audio');
+  const t = (await video()).t;
+  await pulsar('#menu', 'Japonés');
+  await suena(t);
+  assert.ok((await video()).t < t + 6);
+  await menu('audio');
+});
+test('al acabar pasa al siguiente episodio', async () => {
+  await ir(59);
+  await p.waitForSelector('#fin:not([hidden])', { timeout: 15000 });
+  assert.match(await p.locator('#fin h2').textContent(), /^Siguiente en \d: La Serie \/ T1 E2$/);
+  await foto('fin');
+  await pulsar('#fin', 'Ver ya');
+  await suena();
+  assert.equal(await p.locator('#cabeza h2').textContent(), 'La Serie / T1 E2');
+  await ir(25); await suena(25);
+  await volver();
+  assert.match(await p.locator('#biblioteca .casilla', { hasText: 'T1 E1Visto' }).textContent(), /Visto/);
+});
+test('un avi viejo también, y Atomic Sub lo subtitula mientras lo ves', async () => {
+  await ver('La vieja');
+  assert.equal((await video()).ancho, 320);
+  assert.equal(await p.locator('#letra1').textContent(), '');
+  await ir(31); await suena(31);
+  await menu('atomic');
+  await foto('menu-atomic');
+  await pulsar('#menu', 'Subtitular con Sub');
+  assert.equal(await llega('sub'), join(c.pelis, 'La vieja (1999).avi'));
+  await espera(() => /Ya son treinta/.test(document.querySelector('#letra1').textContent), null, 12000);
+  await menu('atomic'); await pulsar('#menu', 'Convertir con Convert');
+  assert.equal(await llega('convert'), join(c.pelis, 'La vieja (1999).avi'));
+  await menu('atomic'); await pulsar('#menu', 'Mandar con Send');
+  await llega('send');
+  await menu('atomic'); await pulsar('#menu', 'Apuntar en Log');
+  await llega('log');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'La vieja');
+  await volver();
+});
+test('las partidas de Elo llevan sus momentos', async () => {
+  await ver('Jinx');
+  assert.equal(await p.locator('#marcas i').count(), 2);
+  await menu('atomic');
+  assert.deepEqual(await p.locator('.momentos button').allTextContents(), ['0:05  Te pillan sola', '0:12  Nota mía']);
+  await pulsar('.momentos', '0:12  Nota mía');
+  await espera(() => document.querySelector('#video').currentTime >= 4);
+  await volver();
+});
+test('un enlace va a Atomic Download', async () => {
+  await p.locator('#url').fill('mira https://example.com/v?x=1 mola');
+  await p.locator('#enlace button').evaluate(e => e.click());
+  await llega('download');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'https://example.com/v?x=1');
+});
+test('uno roto lo dice y no se cuelga', async () => {
+  await p.locator('#biblioteca .dale', { hasText: 'rota' }).evaluate(e => e.click());
+  await p.waitForSelector('#aviso:not([hidden])');
+  assert.match(await p.locator('#aviso').textContent(), /No encuentro imagen/);
+  assert.ok(await p.locator('#inicio').isVisible());
+});
+test('mini y pantalla completa', async () => {
+  const medidas = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { ancho: w.getBounds().width, encima: w.isAlwaysOnTop() }; });
+  const antes = await medidas();
+  await ver('T1 E1');
+  await p.keyboard.press('i');
+  await p.waitForTimeout(500);
+  assert.deepEqual(await medidas(), { ancho: 480, encima: true });
+  await foto('mini');
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(500);
+  assert.deepEqual(await medidas(), antes);
+  await volver();
+});
+test('sigue donde ibas aunque cierres, y se abre con un archivo', async () => {
+  await app.close();
+  await abrir(join(c.pelis, 'La.Serie.S01E02.1080p.mkv'));
+  await suena(24);
+  const v = await video();
+  assert.ok(v.t > 24 && v.t < 34, `va por ${v.t}`);
+});
+test('el aviso de versión nueva y las novedades', async () => {
+  await volver();
+  assert.ok(!await p.locator('#nuevo').isVisible());   // recién instalada
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('novedad', { version: '9.9.9', sola: true }));
+  await p.waitForSelector('#novedad:not([hidden])');
+  assert.equal(await p.locator('#novedad p').textContent(), 'Hay versión nueva: 9.9.9. Se instala sola al cerrar');
+  assert.equal(await p.locator('#novedad button').textContent(), 'Actualizar');
+  await app.close();
+  const f = join(c.C, 'play', 'novedades.json');
+  assert.equal(readFileSync(f, 'utf8'), JSON.stringify({ n: Number(/n: (\d+)/.exec(readFileSync(join(raiz, 'ui/novedades.ts'), 'utf8').split('= [')[1])[1]) }));
+  writeFileSync(f, '{"n":0.5}');   // como si viniera de una versión anterior
+  await abrir();
+  await p.waitForSelector('#nuevo:not([hidden])');
+  await foto('novedades');
+  await p.locator('#nuevo button').click();
+  await app.close();
+  await abrir();
+  assert.ok(!await p.locator('#nuevo').isVisible());   // una sola vez
+});

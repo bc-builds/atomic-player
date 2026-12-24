@@ -1,0 +1,80 @@
+{
+  "name": "atomic-player",
+  "productName": "Atomic Player",
+  "version": "0.1.0",
+  "description": "Reproductor de vídeo personal, conectado con las demás apps Atomic",
+  "author": "bc-builds",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node montar.mjs",
+    "start": "node traer-ffmpeg.mjs && node montar.mjs && electron .",
+    "tipos": "tsc --noEmit",
+    "test": "node montar.mjs && node --test --test-concurrency=1 test/logica.test.mjs test/actualizar.test.mjs test/recorrido.test.mjs",
+    "dist": "node traer-ffmpeg.mjs win32 && node montar.mjs && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  },
+  "build": {
+    "appId": "app.atomicplayer",
+    "publish": null,
+    "files": [
+      "dist/**",
+      "!dist/logica/**",
+      "!node_modules/**"
+    ],
+    "directories": {
+      "output": "salida"
+    },
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "ui/icono.png",
+      "extraResources": [
+        {
+          "from": "bin/win32/ffmpeg.exe",
+          "to": "ffmpeg.exe"
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "mp4",
+            "mkv",
+            "webm",
+            "mov",
+            "m4v",
+            "avi",
+            "wmv",
+            "flv",
+            "mpg",
+            "mpeg",
+            "m2ts",
+            "mts",
+            "ogv",
+            "3gp"
+          ],
+          "name": "Vídeo de Atomic Player",
+          "description": "Vídeo"
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "Atomic-Player-Instalador-${version}.exe",
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

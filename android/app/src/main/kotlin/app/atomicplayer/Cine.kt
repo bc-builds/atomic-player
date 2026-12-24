@@ -1,0 +1,159 @@
+package app.atomicplayer
+
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Gravity
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** La imagen, por detrás de la página. Lo que pasa se lo cuenta a CineMovil (ui/cine.ts) */
+@OptIn(UnstableApi::class)
+class Cine(ctx: Context, private val cuenta: (String, Any) -> Unit, private val cambia: () -> Unit) : Player.Listener {
+    private val superficie = SurfaceView(ctx)
+    /** Encoge la imagen para que quepa entera sin deformarse */
+    val vista = object : FrameLayout(ctx) {
+        override fun onMeasure(w: Int, h: Int) {
+            val a = MeasureSpec.getSize(w)
+            val b = MeasureSpec.getSize(h)
+            val p = superficie.layoutParams
+            if (forma > 0 && a > 0 && b > 0) if (a / forma <= b) { p.width = a; p.height = (a / forma).toInt() } else { p.width = (b * forma).toInt(); p.height = b }
+            super.onMeasure(w, h)
+        }
+    }.apply {
+        setBackgroundColor(0xFF000000.toInt())
+        addView(superficie, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        visibility = View.INVISIBLE
+    }
+    private var forma = 0f
+    var tamano = VideoSize.UNKNOWN; private set
+    private val p = ExoPlayer.Builder(ctx, NextRenderersFactory(ctx).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true).build()
+    /** Para los cascos, el reloj y los botones de la ventana pequeña */
+    private val sesion = MediaSession(ctx, "Atomic Player").apply {
+        setCallback(object : MediaSession.Callback() {
+            override fun onPlay() = p.play()
+            override fun onPause() = p.pause()
+            override fun onSeekTo(ms: Long) = p.seekTo(ms)
+            override fun onFastForward() = p.seekTo(p.currentPosition + 10_000)
+            override fun onRewind() = p.seekTo(maxOf(0, p.currentPosition - 10_000))
+        })
+    }
+    private val reloj = Handler(Looper.getMainLooper())
+    private var audio = 0   // el que toca al abrir
+    var abierto = false; private set
+    val suena get() = p.isPlaying
+
+    init {
+        p.setVideoSurfaceView(superficie)
+        p.addListener(this)
+    }
+
+    fun orden(que: String, d: JSONObject, uri: (String) -> Uri) {
+        when (que) {
+            "abrir" -> {
+                abierto = true
+                audio = d.optInt("audio")
+                forma = 0f
+                tamano = VideoSize.UNKNOWN
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                p.setMediaItem(MediaItem.fromUri(uri(d.getString("id"))), (d.optDouble("desde", 0.0) * 1000).toLong())
+                p.prepare()
+                p.play()
+                vista.visibility = View.VISIBLE
+                sesion.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, d.optString("titulo")).build())
+                sesion.isActive = true
+                reloj.removeCallbacksAndMessages(null)
+                latir()
+            }
+            "play" -> { if (p.playbackState == Player.STATE_ENDED) p.seekTo(0); p.play() }
+            "pausa" -> p.pause()
+            "ir" -> { p.seekTo((d.getDouble("t") * 1000).toLong()); contar() }
+            "velocidad" -> p.setPlaybackSpeed(d.getDouble("x").toFloat())
+            "audio" -> elegir(C.TRACK_TYPE_AUDIO, d.getInt("n"))
+            "dentro" -> elegir(C.TRACK_TYPE_TEXT, d.getInt("n"))
+            "cerrar" -> {
+                abierto = false
+                reloj.removeCallbacksAndMessages(null)
+                p.stop()
+                p.clearMediaItems()
+                sesion.isActive = false
+                vista.visibility = View.INVISIBLE
+            }
+        }
+        cambia()
+    }
+    fun pausa() = p.pause()
+    fun soltar() { reloj.removeCallbacksAndMessages(null); sesion.release(); p.release() }
+
+    private class Una(val grupo: Tracks.Group, val i: Int) { val f: Format get() = grupo.getTrackFormat(i) }
+    private fun pistas(tipo: Int) = p.currentTracks.groups.filter { it.type == tipo }.flatMap { g -> (0 until g.length).map { Una(g, it) } }
+    private fun elegir(tipo: Int, n: Int) {
+        val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(tipo)
+        val u = pistas(tipo).getOrNull(n)
+        if (tipo == C.TRACK_TYPE_TEXT) b.setTrackTypeDisabled(tipo, u == null)
+        if (u != null) b.setOverrideForType(TrackSelectionOverride(u.grupo.mediaTrackGroup, u.i))
+        p.trackSelectionParameters = b.build()
+        if (tipo == C.TRACK_TYPE_TEXT) cuenta("letra", "")
+    }
+
+    override fun onTracksChanged(t: Tracks) {
+        val au = pistas(C.TRACK_TYPE_AUDIO)
+        if (au.isEmpty() && t.groups.isEmpty()) return
+        if (audio > 0) { val n = audio; audio = 0; elegir(C.TRACK_TYPE_AUDIO, n) }
+        // los de los DVD y Blu-ray son dibujos, no letras
+        val dibujos = Regex("pgs|vobsub|dvbsub", RegexOption.IGNORE_CASE)
+        fun una(n: Int, f: Format) = JSONObject().put("n", n).put("idioma", f.language ?: "").put("titulo", f.label ?: "").put("codec", f.codecs ?: f.sampleMimeType ?: "")
+        cuenta("pistas", JSONObject()
+            .put("audios", JSONArray(au.mapIndexed { n, u -> una(n, u.f) }))
+            .put("subs", JSONArray(pistas(C.TRACK_TYPE_TEXT).mapIndexed { n, u -> n to u.f }.filter { (_, f) -> !dibujos.containsMatchIn("${f.sampleMimeType} ${f.codecs}") }.map { (n, f) -> una(n, f) })))
+    }
+    override fun onCues(c: CueGroup) { if (abierto) cuenta("letra", c.cues.mapNotNull { it.text?.toString()?.trim() }.filter { it.isNotEmpty() }.joinToString("\n")) }
+    override fun onVideoSizeChanged(v: VideoSize) {
+        if (v.width == 0 || v.height == 0) return
+        tamano = v
+        forma = v.width * v.pixelWidthHeightRatio / v.height
+        vista.requestLayout()
+        cambia()
+    }
+    override fun onPlayerError(e: PlaybackException) {
+        Log.w("AtomicPlayer", "no va: ${e.errorCodeName}", e)
+        cuenta("error", if (e.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND || e.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) "El vídeo ya no está donde estaba." else "No puedo con este vídeo. Puede que esté dañado.")
+    }
+    override fun onPlaybackStateChanged(e: Int) { if (e == Player.STATE_ENDED && abierto) { contar(); cuenta("fin", 0) } }
+    override fun onEvents(j: Player, e: Player.Events) { if (abierto) { contar(); cambia() } }
+
+    private fun latir() { contar(); reloj.postDelayed(::latir, 250) }
+    private fun contar() {
+        val acabado = p.playbackState == Player.STATE_ENDED
+        val parado = !p.playWhenReady || acabado || p.playerError != null
+        cuenta("estado", JSONObject().put("t", p.currentPosition / 1000.0).put("dur", if (p.duration == C.TIME_UNSET) 0 else p.duration / 1000.0).put("parado", parado)
+            .put("cargando", p.playerError == null && !acabado && p.playbackState != Player.STATE_READY))
+        sesion.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND)
+            .setState(if (parado) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, p.currentPosition, p.playbackParameters.speed).build())
+    }
+}

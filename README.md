@@ -1,1 +1,80 @@
-# atomic-player
+<img src="ui/logo.svg" width="120" alt="Logo de Atomic Player">
+
+# Atomic Player
+
+Reproductor de vídeo personal, conectado con las demás apps Atomic. No se sube nada a ningún sitio.
+La misma interfaz sirve para el **ordenador** (Electron) y para **Android** (APK en `android/`).
+
+- **Biblioteca sola:** junta tus vídeos y lo que dejan las otras apps Atomic, con filtros por origen y buscador.
+- **Sigue donde ibas**, aunque lo cambies de carpeta, y al acabar un episodio pasa al siguiente.
+- **Abre casi todo:** mp4, mkv, webm, mov, avi, wmv, flv, mpg, ts… Lo que el aparato no entiende se convierte al vuelo, sin esperar.
+- **Subtítulos** de dentro o de fuera (srt, vtt, ass), dos a la vez si quieres, y se pueden adelantar o retrasar.
+- **Mini:** una ventana pequeña encima de todo, en el ordenador y en el móvil.
+
+## Con las demás apps
+
+| App | Qué hace | Ordenador | Android |
+|---|---|---|---|
+| Atomic Download | Pegas un enlace y lo baja; lo bajado sale en la biblioteca | sí | sí |
+| Atomic Sub | Subtitula lo que ves, y los subtítulos aparecen solos al acabar | sí | no existe |
+| Atomic Convert | Le pasa el vídeo para cambiarlo de formato | sí | sí |
+| Atomic Send | Le pasa el vídeo para mandarlo a otro aparato | con Ctrl+V | sí |
+| Atomic Elo | Tus partidas grabadas, con el campeón, el resultado y tus fallos en la barra | sí | no existe |
+| Atomic Log | Dice si la tienes apuntada, y al acabar te lleva a apuntarla con el título copiado | sí | solo lo segundo |
+| Atomic French | La abre desde el vídeo. Para practicar: subtítulos en francés y en español a la vez | sí | sí |
+
+Los datos de Elo y Log solo se leen, nunca se tocan. Si no tienes alguna app, lo demás funciona igual.
+
+## Teclas
+
+Espacio pausa / flechas saltan 10 segundos y cambian el volumen / F pantalla completa / I mini / S subtítulos / M silencio / N siguiente / `<` `>` velocidad / Esc atrás.
+En el móvil: un toque enseña los mandos, dos a un lado saltan 10 segundos y dos en el centro pausan.
+
+## Límites
+
+- Los subtítulos que son dibujos (los de DVD y Blu-ray) no se ven.
+- En Android los subtítulos sueltos hay que cargarlos a mano la primera vez: el sistema no deja mirar qué hay al lado del vídeo.
+- En Android, algunos formatos viejos (wmv) no van. Pásalos por Atomic Convert.
+
+## Ordenador
+
+Necesitas Node.js 22 o más nuevo. En Mac y Linux, también ffmpeg.
+
+    npm install
+    npm start
+
+`npm run dist` hace el instalador de Windows en `salida/`.
+
+## Android
+
+Android 10 o más nuevo. Solo usa internet para mirar si hay versión nueva.
+
+    npm install && npm run build
+    cd android && ./gradlew assembleRelease
+
+Para firmar siempre con la misma clave, crea `android/firma.properties` con `archivo`, `alias` y `clave`. No subas nunca ese archivo ni el `.jks`.
+
+## Versiones automáticas
+
+Con cada cambio en `main`, GitHub Actions (`.github/workflows/versiones.yml`) compila las dos apps, las prueba (la de Windows instalada de verdad,
+con una versión nueva de mentira; la de Android en un emulador) y publica en **Releases**. Si algo falla, no publica.
+El APK solo se publica si existe el secreto `FIRMA`: el zip con `firma.properties` y el `.jks`, en base64, igual que en las otras apps.
+
+La de Windows busca al abrirse y cada 6 horas, baja la nueva por detrás, comprueba su SHA-256 y la instala al cerrarla. Lo que pasa queda en `%APPDATA%\Atomic Player\registro.txt`.
+La de Android avisa y abre la descarga. Las dos solo si el repositorio es público.
+
+## Por dentro
+
+- `ui/`: la interfaz. `ui/cine.ts` es quien pone la imagen (un `<video>` en el ordenador, ExoPlayer en Android) y `ui/puente.ts` lo que se le pide al aparato.
+- `logica/`: nombres, subtítulos y qué hay que convertir. `src/`: el ordenador. `src/actualizar.ts`: las versiones nuevas.
+- `ui/novedades.ts`: lo que se cuenta una vez tras actualizar.
+- `npm test` hace unos vídeos con ffmpeg, abre la app y la usa entera.
+
+## Créditos
+
+FFmpeg (GPL), [Media3 ExoPlayer](https://github.com/androidx/media) (Apache 2.0), [NextLib](https://github.com/anilbeesetti/nextlib) (GPL-3.0) por el ffmpeg de Android, y la fuente JetBrains Mono (OFL).
+
+## Licencia
+
+[GPL-3.0](LICENSE): puedes usarla, cambiarla y compartirla. Si repartes una versión tuya, comparte también su código con esta misma licencia.
+Lo hecho por otros conserva la suya.
