@@ -205,7 +205,13 @@ bien('al acabar pasa al siguiente');
 await pulsa('#volver');
 await p.evaluate(() => { const s = document.querySelector('#serie'); if (!s.hidden) s.querySelector('button').click(); });
 await casilla('Otra'); await casilla('T1 E1');
-const saltos = async (de, a) => { await mover(de + 3); await hay('#saltar'); await pulsa('#saltar'); await espera(([a]) => Math.abs(Number(document.querySelector('#barra').value) - a) < 3, [a]); };
+const saltos = async (de, a) => {
+  const cual = `Otra.S01E0${de === 6 ? 1 : 2}`, suya = () => p.evaluate(n => Object.entries(JSON.parse(window.Nativo.leer('recuerdos') ?? '{}')).find(([k]) => k.startsWith(n))?.[1].intro, cual);
+  let i; for (let n = 0; n < 80 && !(i = await suya()); n++) await p.waitForTimeout(500);   // primero que acabe de escuchar
+  console.log('intro de', cual, JSON.stringify(i), 'con el vídeo por el', await hora());
+  assert.ok(i && Math.abs(i.de - de) < 1.5 && Math.abs(i.a - a) < 1.5, 'la intro: ' + JSON.stringify(i));
+  await mover(de + 3); await hay('#saltar'); await pulsa('#saltar'); await espera(([a]) => Math.abs(Number(document.querySelector('#barra').value) - a) < 3, [a]);
+};
 await saltos(6, 21);
 await pulsa('#otro'); await dice('#cabeza h2', 'T1 E2');
 await saltos(17, 32);
