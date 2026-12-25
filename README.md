@@ -9,8 +9,10 @@ La misma interfaz sirve para el **ordenador** (Electron) y para **Android** (APK
 - **Sigue donde ibas**, aunque lo cambies de carpeta, y al acabar un episodio pasa al siguiente.
 - **Abre casi todo:** mp4, mkv, webm, mov, avi, wmv, flv, mpg, ts… Lo que el aparato no entiende se convierte al vuelo, sin esperar.
 - **Música y audios:** mp3, m4a, flac, wav, ogg, wma… Al acabar uno pone el siguiente de su carpeta y, en el móvil, sigue con la pantalla apagada.
-- **Series juntas,** la imagen de cada momento al pasar por la barra, y la intro se marca una vez y se salta en toda la serie.
-- **Subtítulos** de dentro o de fuera (srt, vtt, ass), dos a la vez si quieres, y se pueden adelantar o retrasar.
+- **Series juntas,** la imagen de cada momento al pasar por la barra, y la intro se encuentra sola comparando el sonido de dos episodios. También puedes marcarla tú.
+- **Subtítulos** de dentro o de fuera (srt, vtt, ass), dos a la vez si quieres, y se pueden adelantar o retrasar. Los sueltos que no cuadran se cuadran solos escuchando cuándo hablan.
+- **Listas de música,** al azar, repetir y todas las canciones al mismo volumen.
+- **Se apaga solo** en un rato o al acabar el episodio.
 - **Frases:** todos los subtítulos a un lado. Busca una y salta a ella, repítela o para tras cada una.
 - **Voces claras y modo noche:** sube los diálogos, o baja lo fuerte para no despertar a nadie.
 - **Mini:** una ventana pequeña encima de todo, en el ordenador y en el móvil.
@@ -31,11 +33,13 @@ Los datos de Elo y Log solo se leen, nunca se tocan. Si no tienes alguna app, lo
 
 ## Teclas
 
-Espacio pausa / flechas saltan 10 segundos y cambian el volumen / F pantalla completa / I mini / S subtítulos / M silencio / N siguiente / L frases / R otra vez la frase / A y D frase anterior y siguiente / `<` `>` velocidad / Esc atrás.
+Espacio pausa / flechas saltan 10 segundos y cambian el volumen / F pantalla completa / I mini / S subtítulos / M silencio / N siguiente / P anterior, en la música / L frases / R otra vez la frase / A y D frase anterior y siguiente / `<` `>` velocidad / Esc atrás.
 En el móvil: un toque enseña los mandos, dos a un lado saltan 10 segundos y dos en el centro pausan. Desliza de lado para avanzar, arriba y abajo a la izquierda para el brillo y a la derecha para el volumen. Pellizca para llenar la pantalla. «Bloquear» no deja que un roce haga nada.
 
 ## Límites
 
+- La intro sola necesita dos episodios de la serie, y que empiece dentro de los diez primeros minutos.
+- Cuadrar subtítulos llega hasta un minuto de más o de menos. Si no lo ve claro, no los toca.
 - Los subtítulos que son dibujos (los de DVD y Blu-ray) no se ven.
 - En Android los subtítulos sueltos hay que cargarlos a mano la primera vez: el sistema no deja mirar qué hay al lado del vídeo.
 - En Android, la lista de frases de un vídeo grande tarda unos segundos la primera vez: hay que leerlo entero.

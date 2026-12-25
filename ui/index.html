@@ -31,6 +31,10 @@
     <h2 class="banda titulo">Biblioteca</h2>
     <div class="filtros"><div class="opciones" id="origenes" role="radiogroup" aria-label="De dónde"></div>
       <input id="busca" type="search" placeholder="Buscar" aria-label="Buscar en la biblioteca" autocomplete="off" spellcheck="false"></div>
+    <div id="listas" class="grupo" hidden></div>
+    <form id="elijo" hidden><input type="text" maxlength="60" placeholder="Nombre de la lista" aria-label="Nombre de la lista" autocomplete="off" spellcheck="false">
+      <div class="grupo"><button class="accion lleno">Guardar</button><button class="accion" type="button">Todas</button><button class="accion" type="button">Cancelar</button></div></form>
+    <div id="lista" hidden><h3></h3><div class="grupo"></div></div>
     <div id="serie" hidden><button class="accion">← Todo</button><h3></h3><button class="accion lleno"></button></div>
     <div class="casillas"></div>
     <p class="nada" hidden><span class="banda"></span></p>
@@ -62,9 +66,9 @@
       <div class="avance"><i></i><div id="marcas" aria-hidden="true"></div><input id="barra" type="range" min="0" max="1" step="any" value="0" aria-label="Por dónde vas"><output id="punta" hidden><img alt="" hidden><span></span></output></div>
       <span id="total">0:00</span></div>
     <div class="botones">
-      <div class="grupo"><button class="accion lleno" id="dale" aria-label="Reproducir"></button><button class="accion" id="atras" aria-label="Diez segundos atrás">−10</button><button class="accion" id="alante" aria-label="Diez segundos adelante">+10</button><button class="accion" id="otro" hidden>Siguiente</button></div>
+      <div class="grupo"><button class="accion lleno" id="dale" aria-label="Reproducir"></button><button class="accion" id="atras" aria-label="Diez segundos atrás">−10</button><button class="accion" id="alante" aria-label="Diez segundos adelante">+10</button><button class="accion" id="previa" hidden>Anterior</button><button class="accion" id="otro" hidden>Siguiente</button></div>
       <label id="volumen" hidden><button class="accion" type="button" id="mudo">Vol</button><span class="avance"><i></i><input type="range" min="0" max="1" step=".05" aria-label="Volumen"></span></label>
-      <div class="grupo" id="menus"><button class="accion" data-menu="subs">Subs</button><button class="accion" id="verfrases" aria-expanded="false" hidden>Frases</button><button class="accion" data-menu="audio">Audio</button><button class="accion" data-menu="intro" hidden>Intro</button><button class="accion" data-menu="velocidad">1×</button><button class="accion" data-menu="atomic">Atomic</button><button class="accion" id="mini" hidden>Mini</button><button class="accion" id="completa" hidden>Completa</button><button class="accion" id="bloquear" hidden>Bloquear</button></div>
+      <div class="grupo" id="menus"><button class="accion" data-menu="subs">Subs</button><button class="accion" id="verfrases" aria-expanded="false" hidden>Frases</button><button class="accion" data-menu="audio">Audio</button><button class="accion" data-menu="intro" hidden>Intro</button><button class="accion" data-menu="cola" hidden>Orden</button><button class="accion" data-menu="mas">Más</button><button class="accion" data-menu="atomic">Atomic</button><button class="accion" id="mini" hidden>Mini</button><button class="accion" id="completa" hidden>Completa</button><button class="accion" id="bloquear" hidden>Bloquear</button></div>
     </div>
   </div>
   <div id="bloqueo" hidden><button class="accion lleno" hidden>Desbloquear</button></div>

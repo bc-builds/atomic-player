@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agrupar, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
+import { barajar, disco, paso } from '../dist/logica/cola.mjs';
+import { aLetras, comun, cuadrar, deLetras, encontrar, huella, igualar, PULSO, voz } from '../dist/logica/oido.mjs';
 import { aTexto, enEl, leerSubs, ultima } from '../dist/logica/subtitulos.mjs';
 import { leerFfmpeg } from '../dist/logica/mirar.mjs';
 
@@ -32,7 +34,11 @@ test('los audios: su nombre tal cual y el siguiente de su carpeta', () => {
   const v = ['10 - Fin (2001).mp3', '2 - Media.flac', '1 - S01E01 Intro.mp3', 'Peli.mkv'].map((nombre, i) => ({ id: String(i), nombre, carpeta: 'Disco', origen: 'musica' }));
   v.push({ id: 'otra', nombre: '3 - Otra.mp3', carpeta: 'Otro', origen: 'musica' });
   assert.equal(nombreDe(v[0]), '10 - Fin (2001)');
-  assert.deepEqual([v[2], v[1], v[0]].map(x => siguiente(x, v)?.id), ['1', '0', undefined]);
+  assert.deepEqual([v[2], v[1], v[0]].map(x => paso(disco(x, v), x, 1, false)?.id), ['1', '0', undefined]);
+  assert.equal(paso(disco(v[0], v), v[0], 1, true).id, v[2].id);   // repitiendo, tras la última la primera
+  assert.equal(paso(disco(v[1], v), v[1], -1, false).id, v[2].id);
+  const b = barajar(disco(v[0], v), v[1]);
+  assert.equal(b[0].id, v[1].id); assert.deepEqual(b.map(x => x.id).sort(), disco(v[0], v).map(x => x.id).sort());
   assert.equal(agrupar(v).length, 5);   // un audio nunca es una serie
 });
 test('subtítulos de cada vídeo', () => {
@@ -66,3 +72,33 @@ test('decide si hay que convertir', () => {
 });
 test('la última frase que ha empezado', () => { const l = [{ de: 1, a: 2 }, { de: 3, a: 9 }, { de: 5, a: 6 }]; assert.deepEqual([0, 1, 2.5, 4, 7].map(t => ultima(l, t)), [-1, 0, 0, 1, 2]); });
 test('horas', () => { assert.equal(hora(65), '1:05'); assert.equal(hora(3725.9), '1:02:05'); assert.equal(hora(NaN), '0:00'); });
+
+// ---- lo que se saca de escuchar ----
+const azar = n => () => (n = Math.imul(n ^ n >>> 15, 2246822519) + 0x9e3779b9 | 0, (n >>> 0) / 2 ** 32);
+async function* da(x) { for (let i = 0; i < x.length; i += 5001) yield x.subarray(i, i + 5001); }
+/** Ruido que va cambiando de tono, distinto con cada semilla */
+const ruido = (s, seg) => { const r = azar(s), x = new Float32Array(seg * 8000); let a = 0, b = 0, f = .3; for (let i = 0; i < x.length; i++) { if (!(i % 1500)) f = .05 + r() * 1.4; a += f * b; b += .2 * (r() - .5) - f * a - .05 * b; x[i] = b * .5; } return x; };
+const junta = (...l) => { const x = new Float32Array(l.reduce((a, y) => a + y.length, 0)); let p = 0; for (const y of l) { x.set(y, p); p += y.length; } return x; };
+test('la intro es lo que suena igual en dos episodios, esté donde esté', async () => {
+  const sintonia = ruido(1, 30), uno = junta(ruido(2, 20), sintonia, ruido(3, 60)), dos = junta(ruido(4, 47.31), sintonia, ruido(5, 40)).map(v => v * .3);
+  const a = await huella(da(uno)), b = await huella(da(dos)), c = await comun(a, b);
+  assert.ok(Math.abs(c.a * PULSO - 20) < .5 && Math.abs(c.b * PULSO - 47.3) < .5 && Math.abs(c.largo * PULSO - 30) < 1, JSON.stringify(c));
+  const e = await encontrar(deLetras(aLetras(a.slice(c.a, c.a + c.largo))), b);
+  assert.ok(Math.abs(e.de - 47.3) < .5 && Math.abs(e.a - 77.3) < 1, JSON.stringify(e));
+  assert.equal(await comun(a, a), null);   // el mismo dos veces no tiene intro: es todo igual
+  assert.equal(await comun(await huella(da(ruido(6, 60))), await huella(da(ruido(7, 60)))), null);
+  assert.equal(await encontrar(a.slice(c.a, c.a + c.largo), await huella(da(ruido(8, 90)))), null);
+});
+test('cuadra los subtítulos escuchando cuándo hablan, y si no lo ve claro no toca', async () => {
+  const r = azar(9), frases = [], x = ruido(10, 600).map(v => v * .15);
+  for (let t = 4; t < 590;) { const d = 1 + r() * 4; frases.push({ de: t, a: t + d + r() * .8, texto: 'x' }); for (let i = t * 8000 | 0; i < (t + d) * 8000; i++) x[i] += (r() - .5) * .5 * (1 + Math.sin(i / 300)); t += d + .4 + r() ** 3 * 14; }
+  const trozos = [{ t: 0, v: await voz(da(x)) }], mal = (k, d) => frases.map(f => ({ ...f, de: (f.de - d) / k, a: (f.a - d) / k }));
+  for (const [k, d] of [[1, 0], [1, 7.3], [1, -31], [25 / 23.976, 2]]) { const a = await cuadrar(mal(k, d), trozos); assert.ok(a && Math.abs(a.escala - k) < .002 && Math.abs(a.retraso - d) < .5, `${k} ${d}: ${JSON.stringify(a)}`); }
+  const otra = azar(77), otros = []; for (let t = 3; t < 590;) { const d = 1 + otra() * 5; otros.push({ de: t, a: t + d, texto: 'x' }); t += d + .4 + otra() ** 3 * 14; }
+  assert.equal(await cuadrar(otros, trozos), null);
+});
+test('las canciones suenan igual de fuerte', async () => {
+  const x = ruido(11, 20), fuerte = await igualar(da(x.map(v => v * 1.2))), floja = await igualar(da(x.map(v => v * .4)));
+  assert.ok(Math.abs(floja - fuerte - 9.5) < 1.5 || floja === 9, `${fuerte} ${floja}`);
+  assert.equal(await igualar(da(new Float32Array(80000))), 0);
+});

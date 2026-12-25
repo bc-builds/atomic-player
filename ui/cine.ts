@@ -12,6 +12,8 @@ export interface Cine {
   dentro?(n: number | null): void;
   /** Voces claras o modo noche */
   sonido(m: Sonido): void;
+  /** Decibelios de más o de menos para que todas las canciones suenen igual. «ya»: de golpe, porque aún no suena */
+  ganancia(db: number, ya: boolean): void;
   /** Dónde cabe la imagen, en partes de la pantalla. En el ordenador lo hace el estilo */
   hueco?(h: { arriba: number; abajo: number; derecha: number }): void;
   /** Llenar la pantalla aunque se corte un poco, brillo y volumen: los gestos del móvil */
@@ -26,6 +28,7 @@ export interface Oyente {
   letra?(texto: string): void;
   /** Lo piden los cascos o el aviso del móvil */
   siguiente?(): void;
+  anterior?(): void;
   dice?(texto: string): void;
 }
 const dormir = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -167,25 +170,32 @@ export class CinePc implements Cine {
     if (!f.tiene(t)) this.aviso = setTimeout(() => void f.desde(t), 150);   // arrastrando la barra pasan muchos seguidos
   }
   velocidad(x: number) { this.e.defaultPlaybackRate = this.e.playbackRate = x; }
-  volumen(x: number) { this.cuanto = x; if (this.salida) this.salida.gain.value = x; else this.e.volume = x; }
+  volumen(x: number) { this.cuanto = x; const v = x * this.gana; if (this.salida) this.salida.gain.value = v; else this.e.volume = Math.min(1, v); }
+  ganancia(db: number, ya: boolean) {
+    this.gana = 10 ** (db / 20);
+    if (this.gana > 1 && !this.c) { this.montar(); this.sonido(''); }
+    if (this.salida && !ya) this.salida.gain.setTargetAtTime(this.cuanto * this.gana, this.c!.currentTime, .4); else { this.salida?.gain.cancelScheduledValues(0); this.volumen(this.cuanto); }
+  }
   private cuanto = 1;
+  private gana = 1;
   private c?: AudioContext;
   private entrada?: AudioNode;
   private salida?: GainNode;
   private soltar?: () => void;
   sonido(m: Sonido) {
     if (!m && !this.c) return;   // mientras nadie lo pida, el sonido va directo
-    if (!this.c) {
-      this.c = new AudioContext();
-      this.entrada = this.c.createMediaElementSource(this.e);
-      this.salida = this.c.createGain();
-      this.salida.connect(this.c.destination);
-      this.e.volume = 1;   // el volumen, al final: si no, bajito no habría nada que igualar
-    }
+    if (!this.c) this.montar();
     this.volumen(this.cuanto);
     this.soltar?.();
-    this.soltar = filtrar(this.c, this.entrada!, this.salida!, m);
-    void this.c.resume();
+    this.soltar = filtrar(this.c!, this.entrada!, this.salida!, m);
+    void this.c!.resume();
+  }
+  private montar() {
+    this.c = new AudioContext();
+    this.entrada = this.c.createMediaElementSource(this.e);
+    this.salida = this.c.createGain();
+    this.salida.connect(this.c.destination);
+    this.e.volume = 1;   // el volumen, al final: si no, bajito no habría nada que igualar
   }
   audio(n: number) { const t = this.t, sonaba = !this.parado; this.intentos = 0; if (!n && this.x!.f.directo) { this.flujo?.cerrar(); this.flujo = null; void puente.parar!(); this.e.src = '/video/' + this.x!.v.id; this.e.currentTime = t; } else this.convertir(t, n); if (sonaba) this.play(); }
   cerrar() {
@@ -216,6 +226,7 @@ export class CineMovil implements Cine {
       }
       else if (que === 'letra') o.letra!(d);
       else if (que === 'siguiente') o.siguiente!();
+      else if (que === 'anterior') o.anterior!();
       else if (que === 'dice') o.dice!(d);
     };
   }
@@ -231,6 +242,7 @@ export class CineMovil implements Cine {
   velocidad(x: number) { this.x = x; puente.cine!('velocidad', { x }); }
   volumen() { /* los botones del móvil */ }
   sonido(m: Sonido) { puente.cine!('sonido', { m }); }
+  ganancia(db: number, ya: boolean) { puente.cine!('ganancia', { db, ya }); }
   hueco(h: object) { puente.cine!('hueco', h); }
   llenar(si: boolean) { puente.cine!('llenar', { si }); }
   nivel(que: string, cuanto: number, empieza: boolean) { puente.cine!(que, { cuanto, empieza }); }

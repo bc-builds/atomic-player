@@ -11,7 +11,7 @@
     "build": "node montar.mjs",
     "start": "node traer-ffmpeg.mjs && node montar.mjs && electron .",
     "tipos": "tsc --noEmit",
-    "test": "node montar.mjs && node --test --test-concurrency=1 test/logica.test.mjs test/actualizar.test.mjs test/recorrido.test.mjs",
+    "test": "node montar.mjs && node --test --test-concurrency=1 test/logica.test.mjs test/actualizar.test.mjs test/recorrido.test.mjs test/oido.test.mjs",
     "dist": "node traer-ffmpeg.mjs win32 && node montar.mjs && electron-builder --win --x64"
   },
   "devDependencies": {

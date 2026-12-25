@@ -35,15 +35,10 @@ export function leerNombre(nombre: string): Titulo {
 export const capitulo = (t: Titulo) => t.episodio === undefined ? '' : `T${t.temporada} E${t.episodio}`;
 export const nombreDe = (v: Video) => { if (v.titulo) return v.titulo; if (esAudio(v)) return sinExtension(v.nombre); const t = leerNombre(v.nombre); return [t.titulo, capitulo(t)].filter(Boolean).join(' / '); };
 
-/** Lo que va después, si está: el episodio que toca o, en los audios, el siguiente de su carpeta */
+/** El episodio que va después, si está. La música va por su cola: logica/cola.ts */
 export function siguiente(v: Video, todos: Video[]): Video | null {
-  if (esAudio(v)) {
-    const yo = todos.find(x => x.id === v.id) ?? v, disco = todos.filter(x => esAudio(x) && x.carpeta === yo.carpeta && x.origen === yo.origen).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
-    const i = disco.indexOf(yo);
-    return i < 0 ? null : disco[i + 1] ?? null;
-  }
   const t = leerNombre(v.nombre);
-  if (t.episodio === undefined) return null;
+  if (esAudio(v) || t.episodio === undefined) return null;
   const orden = (x: Titulo) => x.temporada! * 1000 + x.episodio!, mio = orden(t);
   const van = todos.map(x => ({ x, t: leerNombre(x.nombre) }))
     .filter(y => y.x.id !== v.id && y.t.episodio !== undefined && normal(y.t.titulo) === normal(t.titulo) && orden(y.t) > mio)

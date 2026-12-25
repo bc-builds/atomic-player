@@ -71,6 +71,10 @@ class Mezcla(private val hz: Int, private val canales: Int, private val modo: St
 @OptIn(UnstableApi::class)
 class Sonido : BaseAudioProcessor() {
     @Volatile var modo = ""
+    /** Lo que se le sube o se le baja a esta canción para que suene como las demás. Poco a poco, salvo que aún no suene nada */
+    @Volatile private var meta = 1.0
+    @Volatile private var ahora = 1.0
+    fun ganar(db: Double, ya: Boolean) { meta = 10.0.pow(db / 20); if (ya) ahora = meta }
     private var puesto = ""
     private var mezcla: Mezcla? = null
     private var m = DoubleArray(0)
@@ -81,12 +85,14 @@ class Sonido : BaseAudioProcessor() {
         if (!b.hasRemaining()) return
         val sale = replaceOutputBuffer(b.remaining())
         val quiere = modo
-        if (quiere.isEmpty()) { mezcla = null; sale.put(b) } else {
-            if (mezcla == null || puesto != quiere) { mezcla = Mezcla(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, quiere); puesto = quiere; Log.i("AtomicPlayer", "suena con $quiere") }
+        if (quiere.isEmpty()) mezcla = null
+        if (quiere.isEmpty() && ahora == 1.0 && meta == 1.0) sale.put(b) else {
+            if (quiere.isNotEmpty() && (mezcla == null || puesto != quiere)) { mezcla = Mezcla(inputAudioFormat.sampleRate, inputAudioFormat.channelCount, quiere); puesto = quiere; Log.i("AtomicPlayer", "suena con $quiere") }
             while (b.remaining() >= m.size * 2) {
                 for (i in m.indices) m[i] = b.short / 32768.0
-                mezcla!!.pasa(m)
-                for (x in m) sale.putShort((x * 32767).toInt().toShort())
+                mezcla?.pasa(m)
+                if (ahora != meta) ahora = if (abs(meta - ahora) < .0005) meta else ahora + (meta - ahora) * .00005
+                for (x in m) sale.putShort((x * ahora * 32767).toInt().coerceIn(-32768, 32767).toShort())
             }
         }
         sale.flip()

@@ -6,6 +6,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _android } from 'playwright-core';
+import { episodio } from './casa.mjs';
 
 const APP = 'app.atomicplayer', M = mkdtempSync(join(tmpdir(), 'android-')), sh = (...a) => execFileSync(a[0], a.slice(1), { encoding: 'utf8' }), adb = (...a) => sh('adb', ...a);
 const captura = () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 });
@@ -33,7 +34,9 @@ const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 
 for (const n of [1, 2]) sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), ...pista(880), '-i', join(M, 'es.srt'), '-i', join(M, 'fr.srt'), '-filter_complex', '[0][1][2]concat=n=3[v]',
   '-map', '[v]', '-map', '3', '-map', '4', '-map', '5', '-map', '6', ...h264, '-c:a', 'ac3', '-c:s', 'srt', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn', '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=fra', join(M, `La.Serie.S01E0${n}.mkv`));
 sh('ffmpeg', '-v', 'error', ...tramo('blue'), ...pista(440), '-shortest', ...h264, '-c:a', 'aac', join(M, 'bajado.mp4'));
-for (const [n, hz] of [['1 - Uno', 440], ['2 - Dos', 880]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', `sine=${hz}:d=30`, '-c:a', 'mp3', join(M, n + '.mp3'));
+for (const [n, hz] of [['1 - Uno', 440], ['2 - Dos', 880]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', `sine=${hz}:d=30`, '-af', `volume=${hz === 440 ? 6 : .5}`, '-c:a', 'mp3', join(M, n + '.mp3'));
+// dos episodios con otra sintonía, cada uno en su sitio
+for (const [n, antes] of [[1, 6], [2, 17]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=12:d=70', ...episodio(n, antes, 70), '-map', '0:v', '-map', '[a]', '-t', '70', ...h264, '-c:a', 'aac', join(M, `Otra.S01E0${n}.mkv`));
 writeFileSync(join(M, 'rota.mp4'), 'esto no es un video');
 
 // hace de GitHub: la más nueva solo trae el instalador de Windows, así que toca la otra
@@ -45,7 +48,7 @@ const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.e
 // ---- recién instalada y sin permiso ----
 adb('shell', `pm clear ${APP}`);
 adb('shell', 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');   // que no salga nada del propio emulador por medio
-for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
+for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['Otra.S01E01.mkv', 'Movies/Pelis'], ['Otra.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
 try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
@@ -72,9 +75,9 @@ bien('sin permiso lo pide, y recién instalada no cuenta novedades');
 adb('shell', `pm grant ${APP} android.permission.${Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33 ? 'READ_MEDIA_VIDEO' : 'READ_EXTERNAL_STORAGE'}`);
 if (Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33) adb('shell', `pm grant ${APP} android.permission.READ_MEDIA_AUDIO`);
 await pulsa('#permiso button');
-await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 5);
+await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 6);
 const origenes = await texto('#origenes');
-assert.match(origenes, /Todo 6/); assert.match(origenes, /Audios 2/); assert.match(origenes, /Download 1/);
+assert.match(origenes, /Todo 8/); assert.match(origenes, /Audios 2/); assert.match(origenes, /Download 1/);
 await hay('#biblioteca .casilla.confoto');
 await p.evaluate(() => document.querySelector('#biblioteca').scrollIntoView()); foto('biblioteca');
 bien('la biblioteca, con fotos y lo de Atomic Download aparte');
@@ -198,6 +201,26 @@ await dice('#cabeza h2', 'T1 E2');
 await hasta(1);
 bien('al acabar pasa al siguiente');
 
+// ---- la intro, sola ----
+await pulsa('#volver');
+await p.evaluate(() => { const s = document.querySelector('#serie'); if (!s.hidden) s.querySelector('button').click(); });
+await casilla('Otra'); await casilla('T1 E1');
+const saltos = async (de, a) => { await mover(de + 3); await hay('#saltar'); await pulsa('#saltar'); await espera(([a]) => Math.abs(Number(document.querySelector('#barra').value) - a) < 3, [a]); };
+await saltos(6, 21);
+await pulsa('#otro'); await dice('#cabeza h2', 'T1 E2');
+await saltos(17, 32);
+console.log(adb('logcat', '-d', '-s', 'AtomicPlayer').split('\n').filter(l => /oído/.test(l)).join('\n'));
+bien('encuentra la intro sola en los dos episodios, aunque no esté en el mismo sitio');
+
+// ---- apagarse solo ----
+await pulsa('[data-menu=mas]'); await p.evaluate(() => document.querySelector('#menu input[value=fin]').click()); await pulsa('[data-menu=mas]');
+assert.match(await texto('[data-menu=mas]'), /al acabar/);
+await mover(68); await dice('#fin h2', 'Apagado');
+bien('se apaga al acabar el episodio');
+await pulsa('#volver');
+await p.evaluate(() => { const s = document.querySelector('#serie'); if (!s.hidden) s.querySelector('button').click(); });
+await casilla('La Serie'); await casilla('T1 E2'); await hasta(1);
+
 // ---- la ventana pequeña ----
 despejar();
 await pulsa('#mini');
@@ -231,6 +254,10 @@ await p.waitForTimeout(6000);
 assert.match(adb('shell', 'dumpsys power'), /mWakefulness=(Asleep|Dozing)/);
 const dormido = await hora(); assert.ok(dormido > 5, 'dormido va por ' + dormido);
 bien('un audio sigue sonando con la pantalla apagada');
+await espera(() => Object.keys(JSON.parse(window.Nativo.leer('fuerzas') ?? '{}')).length === 2);
+const fuerzas = await p.evaluate(() => JSON.parse(window.Nativo.leer('fuerzas'))), db = n => Object.entries(fuerzas).find(([k]) => k.startsWith(n))[1];
+assert.ok(db('1 - Uno') < db('2 - Dos') - 5, JSON.stringify(fuerzas));
+bien('mide las canciones para igualar el volumen: ' + JSON.stringify(fuerzas));
 assert.match(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
 await dice('#cabeza h2', '2 - Dos');   // sola, sin tocar nada
 await hasta(6);
@@ -241,6 +268,18 @@ await pulsa('#volver');
 await p.waitForTimeout(7000);
 assert.doesNotMatch(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
 bien('al cerrarla se quita el aviso');
+// ---- una lista ----
+await p.evaluate(() => [...document.querySelectorAll('#listas button')].find(b => b.textContent === 'Nueva lista').click());
+for (const t of ['2 - Dos', '1 - Uno']) await casilla(t);
+await p.evaluate(() => { document.querySelector('#elijo input').value = 'Para el bus'; document.querySelector('#elijo button').click(); });
+await dice('#lista h3', 'Para el bus');
+await p.evaluate(() => [...document.querySelectorAll('#lista button')].find(b => b.textContent === 'Poner').click());
+await dice('#cabeza h2', '2 - Dos'); await hasta(1);
+await pulsa('#otro'); await dice('#cabeza h2', '1 - Uno'); await hasta(1);
+foto('cola');
+adb('shell', 'input keyevent MEDIA_PREVIOUS'); await dice('#cabeza h2', '2 - Dos');
+bien('una lista suena en su orden, y los cascos van a la anterior');
+await pulsa('#volver');
 await movil.close();
 github.close();
 console.log('TODO BIEN');

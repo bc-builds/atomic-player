@@ -1,7 +1,7 @@
 import { agrupar, capitulo, esAudio, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
 import { ORIGEN, ORIGENES, type EnLog, type Origen, type Video } from '../logica/tipos';
 import { $, avisar, boton, crear, opciones } from './dom';
-import { aMedias, apuntarLeida, leida, olvidar, recuerdo } from './memoria';
+import { aMedias, apuntarLeida, clave, gusto, lasListas, leida, olvidar, ponerLista, recuerdo } from './memoria';
 import { NOVEDADES } from './novedades';
 import { movil, puente, type Novedad } from './puente';
 import { anadirSub, atras as atrasEnCine, decir, resumenLog, ver, viendo } from './reproductor';
@@ -11,7 +11,7 @@ let videos: Video[] = [], log: EnLog[] = [];
 let filtro: Origen | 'todo' | 'audios' = 'todo', enseno = DE_UNA, serie = '';
 const peso = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
 const fallar = (e: Error) => { if (viendo()) decir(e.message, true); else { avisar(e.message); $('aviso').scrollIntoView({ block: 'nearest' }); } };
-const abrir = (v: Video) => { avisar(); const y = scrollY; void ver(v, videos, () => { pintar(); scrollTo(0, y); void cargar(); }).catch(fallar); };
+const abrir = (v: Video, lista: Video[] | null = null) => { avisar(); const y = scrollY; void ver(v, videos, () => { pintar(); scrollTo(0, y); void cargar(); }, lista).catch(fallar); };
 
 // ---- las fotos, solo de lo que se ve ----
 const ojo = new IntersectionObserver(l => { for (const x of l) if (x.isIntersecting) { ojo.unobserve(x.target); void ponerFoto(x.target as HTMLElement); } }, { rootMargin: '300px' });
@@ -58,6 +58,45 @@ function abrirSerie(clave: string) {
   (clave ? $('serie').querySelector('button') : $('busca'))?.focus({ preventScroll: true });
 }
 
+// ---- tus listas de música ----
+let lista = '', elijo: { antes: string; claves: string[] } | null = null;   // la abierta, y la que se está haciendo
+const canciones = (claves: string[]) => { const m = new Map(videos.filter(esAudio).map(v => [clave(v), v])); return claves.flatMap(k => m.get(k) ?? []); };
+function abrirLista(nombre: string) { lista = nombre; serie = ''; enseno = DE_UNA; pintar(); $('biblioteca').scrollIntoView({ block: 'start' }); }
+function elegir(antes: string | null) {
+  elijo = antes === null ? null : { antes, claves: [...lasListas().find(l => l.nombre === antes)?.claves ?? []] };
+  $('elijo').querySelector('input')!.value = antes ?? '';
+  $<HTMLInputElement>('busca').value = '';
+  if (elijo) lista = serie = '';
+  avisar();
+  enseno = DE_UNA;
+  pintar();
+}
+$('elijo').onsubmit = e => {
+  e.preventDefault();
+  const nombre = $('elijo').querySelector('input')!.value.trim(), { antes, claves } = elijo!;
+  if (!nombre) return avisar('Ponle un nombre a la lista.');
+  if (!claves.length) return avisar('Toca las canciones que quieras meter.');
+  if (nombre !== antes && lasListas().some(l => l.nombre === nombre)) return avisar('Ya tienes una lista con ese nombre.');
+  ponerLista(nombre, claves, antes || nombre);
+  elijo = null;
+  avisar();
+  abrirLista(nombre);
+};
+function pintarListas(salen: Video[]) {
+  const hay = videos.some(esAudio), l = lasListas().find(l => l.nombre === lista), n = elijo?.claves.length ?? 0, [guardar, todas, cancelar] = $('elijo').querySelectorAll('button');
+  $('listas').hidden = !hay || !!l || !!elijo || !!serie || (filtro !== 'audios' && !lasListas().length && videos.some(v => !esAudio(v)));
+  $('listas').replaceChildren(...lasListas().map(l => boton(`${l.nombre} / ${canciones(l.claves).length}`, () => abrirLista(l.nombre))), boton('Nueva lista', () => elegir('')));
+  $('elijo').hidden = !elijo;
+  guardar.textContent = `Guardar ${n}`;
+  todas.onclick = () => { elijo!.claves = [...new Set([...elijo!.claves, ...salen.map(clave)])]; pintar(); };
+  cancelar.onclick = () => { const a = elijo!.antes; elegir(null); if (a) abrirLista(a); };
+  $('lista').hidden = !l;
+  if (!l) return;
+  const suyas = canciones(l.claves), borrar = boton('Borrar', () => { if (borrar.textContent === 'Borrar') { borrar.textContent = '¿Seguro?'; return; } ponerLista(l.nombre, null); abrirLista(''); });
+  $('lista').querySelector('h3')!.textContent = l.nombre;
+  $('lista').lastElementChild!.replaceChildren(boton('← Todo', () => abrirLista('')), ...(suyas.length ? [boton('Poner', () => { gusto({ azar: false }); abrir(suyas[0], suyas); }), boton('Al azar', () => { gusto({ azar: true }); abrir(suyas[Math.floor(Math.random() * suyas.length)], suyas); })] : []), boton('Cambiar', () => elegir(l.nombre)), borrar);
+}
+
 function casilla(v: Video, seguir = false) {
   const e = crear('article', 'casilla'), trama = crear('div', 'trama'), img = crear('img'), h = crear('h3'), b = crear('button', 'dale'), r = recuerdo(v), dur = v.dur || duraciones.get(v.id) || r?.dur || 0;
   e.dataset.id = v.id;
@@ -65,7 +104,14 @@ function casilla(v: Video, seguir = false) {
   trama.append(img);
   b.type = 'button';
   b.append(crear('span', 'banda', nombreDe(v)));
-  b.onclick = () => abrir(v);
+  b.onclick = () => abrir(v, lista && !seguir ? canciones(lasListas().find(l => l.nombre === lista)!.claves) : null);
+  if (elijo && !seguir) {
+    const k = clave(v), i = elijo.claves.indexOf(k);
+    b.setAttribute('aria-pressed', String(i >= 0));
+    e.classList.toggle('elegida', i >= 0);
+    if (i >= 0) e.append(crear('span', 'quitar puesto', String(i + 1)));
+    b.onclick = () => { elijo!.claves = i >= 0 ? elijo!.claves.filter(z => z !== k) : [...elijo!.claves, k]; pintar(); $('biblioteca').querySelector<HTMLElement>(`[data-id="${CSS.escape(v.id)}"] .dale`)?.focus({ preventScroll: true }); };
+  }
   h.append(b);
   const pie = crear('p', 'datos'), linea = crear('span', 'banda');
   if (seguir && r) linea.append(`Quedan ${hora(r.dur - r.t)}`);
@@ -84,22 +130,26 @@ function casilla(v: Video, seguir = false) {
 function pintar() {
   if (viendo()) return;
   const medias = videos.filter(aMedias).sort((a, b) => recuerdo(b)!.cuando - recuerdo(a)!.cuando).slice(0, 6);
-  $('seguir').hidden = !medias.length;
+  $('seguir').hidden = !medias.length || !!elijo;
   $('seguir').lastElementChild!.replaceChildren(...medias.map(v => casilla(v, true)));
 
   const con = ORIGENES.filter(o => videos.some(v => v.origen === o)), busca = normal($<HTMLInputElement>('busca').value);
   const audios = videos.filter(esAudio).length, mezcla = audios > 0 && audios < videos.length;
   if (filtro === 'audios' ? !mezcla : filtro !== 'todo' && !con.includes(filtro)) filtro = 'todo';
+  if (!lasListas().some(l => l.nombre === lista)) lista = '';
   $('biblioteca').hidden = !videos.length;
-  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...(mezcla ? [['audios', `Audios ${audios}`] as [string, string]] : []), ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = ''; pintar(); });
+  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...(mezcla ? [['audios', `Audios ${audios}`] as [string, string]] : []), ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = lista = ''; pintar(); });
   const teniaFoco = $('origenes').contains(document.activeElement);
   $('origenes').replaceChildren(...o.lastElementChild!.children);
   if (teniaFoco) $('origenes').querySelector<HTMLElement>(':checked')?.focus();
-  $('origenes').hidden = con.length < 2 && !mezcla;
-  const van = videos.filter(v => (filtro === 'todo' || (filtro === 'audios' ? esAudio(v) : v.origen === filtro)) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
-  if (filtro === 'todo') van.sort((a, b) => Number(esAudio(a)) - Number(esAudio(b)));   // los vídeos primero: canciones suele haber muchas
+  $('origenes').hidden = (con.length < 2 && !mezcla) || !!elijo || !!lista;
+  const suyas = lista ? canciones(lasListas().find(l => l.nombre === lista)!.claves) : null;
+  const van = (suyas ?? videos).filter(v => (elijo ? esAudio(v) : suyas || filtro === 'todo' || (filtro === 'audios' ? esAudio(v) : v.origen === filtro)) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
+  if (elijo) van.sort((a, b) => a.carpeta.localeCompare(b.carpeta, 'es') || a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+  else if (filtro === 'todo' && !suyas) van.sort((a, b) => Number(esAudio(a)) - Number(esAudio(b)));   // los vídeos primero: canciones suele haber muchas
   const todas = agrupar(van), dentro = todas.find((x): x is Serie => 'videos' in x && x.clave === serie);
   if (!dentro) serie = '';
+  pintarListas(van);
   const salen = dentro ? dentro.videos : todas, cabeza = $('serie');
   cabeza.hidden = !dentro;
   if (dentro) {
@@ -164,8 +214,8 @@ let mirado = Date.now();
 const volver = () => { if (Date.now() - mirado > 2000 && !viendo()) { mirado = Date.now(); void cargar(); void mirarApps(); } };
 addEventListener('focus', volver);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) volver(); });
-const atras = () => { if (atrasEnCine()) return true; if (!serie) return false; abrirSerie(''); return true; };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !viendo() && serie && !e.defaultPrevented) abrirSerie(''); });
+const atras = () => { if (atrasEnCine()) return true; if (elijo) { elegir(null); return true; } if (lista) { abrirLista(''); return true; } if (!serie) return false; abrirSerie(''); return true; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !viendo() && !e.defaultPrevented) atras(); });
 Object.assign(window, { atras });   // el botón de atrás de Android
 
 if (puente.registrar) {

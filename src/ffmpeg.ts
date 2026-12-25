@@ -38,6 +38,14 @@ export function fotograma(ruta: string, t: number): Promise<Buffer> {
   });
 }
 
+/** Un trozo del sonido en crudo, un canal a 8000 por segundo: para compararlo, no para oírlo. Lo entiende logica/oido.ts */
+export function oido(ruta: string, desde: number, dura: number, audio: number): ReadableStream {
+  const p = lanzar(['-v', 'error', '-ss', String(desde), '-t', String(dura), '-i', ruta, '-map', `0:a:${audio}`, '-vn', '-sn', '-dn', '-ac', '1', '-af', 'aresample=8000:async=1:first_pts=0', '-f', 's16le', 'pipe:1']);
+  p.stderr!.resume();
+  p.stdout!.on('close', () => p.kill('SIGKILL'));
+  return Readable.toWeb(p.stdout!) as ReadableStream;
+}
+
 let sonando: ChildProcess | null = null;
 /** El vídeo desde un segundo, en trozos de mp4 que Chromium entiende. Los tiempos son los del archivo, no empiezan de cero */
 export function flujo(ruta: string, desde: number, audio: number, copia: boolean, video: boolean): ReadableStream {

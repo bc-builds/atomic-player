@@ -1,10 +1,13 @@
+import { barajar, disco, paso } from '../logica/cola';
 import { capitulo, claveSerie, esAudio, hora, leerNombre, nombreDe, nombreIdioma, normal, siguiente } from '../logica/nombres';
+import { aLetras, comun, cuadrar, deLetras, encontrar, huella, igualar, PULSO, voz, type Huella } from '../logica/oido';
 import { enEl, leerSubs, type Frase } from '../logica/subtitulos';
 import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos';
 import { CineMovil, CinePc, type Cine, type Oyente } from './cine';
 import { $, boton, crear, opciones } from './dom';
 import { Frases } from './frases';
-import { gusto, gustos, intro, ponerIntro, recordar, recuerdo } from './memoria';
+import { clave, fuerza, gusto, gustos, intro, lasListas, ponerFuerza, ponerIntro, ponerLista, recordar, recuerdo } from './memoria';
+import { enFila, escuchar } from './oido';
 import { movil, puente, type Modo } from './puente';
 import type { Sonido } from './sonido';
 
@@ -12,24 +15,28 @@ const PLAY = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
 const PAUSA = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 2h3.5v12H3ZM9.5 2H13v12H9.5Z" fill="currentColor"/></svg>';
 const ESTADOS: Record<string, string> = { curso: 'viendo', pendiente: 'pendiente', terminado: 'vista', abandonado: 'abandonada' };
 
-interface Viendo { v: Video; f: Ficha; todos: Video[]; letras: Frase[]; letras2: Frase[]; sub: string; sub2: string; retraso: number; audio: number; velocidad: number; leidas: Map<string, Promise<Frase[]>> }
+interface Viendo { v: Video; f: Ficha; todos: Video[]; letras: Frase[]; letras2: Frase[]; sub: string; sub2: string; retraso: number; escala: number; audio: number; velocidad: number; /** La intro de este, encontrada sola */ intro?: { de: number; a: number }; /** Lo que se escucha por detrás se corta al cambiar de vídeo */ corta: AbortController; leidas: Map<string, Promise<Frase[]>> }
 let x: Viendo | null = null;
 let modo: Modo = 'normal';
 let turno = 0;
 let hayApps: AppAtomic[] = [];
 let alCerrar = () => {};
+/** La música: lo que va sonando. «lista» es la tuya, si la has puesto; si no, la carpeta */
+let cola: { lista: Video[] | null; orden: Video[] } = { lista: null, orden: [] };
 const barra = $<HTMLInputElement>('barra'), menu = $('menu'), cine = $('cine');
 
 const oyente: Oyente = {
   cambia: () => pintar(),
   fin: () => acabar(),
   siguiente: () => $('otro').click(),
+  anterior: () => anterior(),
   error: t => { decir(t, true); if (movil && hay('convert')) decir(t + ' Prueba a pasarlo por Atomic Convert (menú Atomic).', true); },
   pistas: p => {
     if (!x) return;
     x.f = { ...x.f, audios: p.audios, subs: [...x.f.subs.filter(s => s.id.startsWith('fuera')), ...p.subs] };
     if (!x.sub) elegirSolo();
     mirarFrases();
+    void buscarIntro(x);
   },
   dice: t => decir(t),
   letra: t => { if (x?.sub.startsWith('dentro')) poner('letra1', t); },
@@ -58,9 +65,15 @@ function esconder() {
 
 // ---- abrir y cerrar ----
 export const viendo = () => x?.v ?? null;
-export async function ver(v: Video, todos: Video[], volver: () => void) {
+export async function ver(v: Video, todos: Video[], volver: () => void, lista: Video[] | null = null) {
+  cola = { lista, orden: [] };
+  if (esAudio(v)) ordenar(v, todos);
+  return abrirlo(v, todos, volver);
+}
+async function abrirlo(v: Video, todos: Video[], volver: () => void) {
   const n = ++turno;
   guardar();
+  x?.corta.abort();
   x = null;
   alCerrar = volver;
   document.body.classList.add('viendo');
@@ -80,17 +93,19 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   try { f = await puente.mirar(v.id); } catch (e) { if (n === turno) { cerrar(); throw e; } return; }
   if (n !== turno) return;
   const r = recuerdo(v), audio = r?.audio && (movil || r.audio < f.audios.length) ? r.audio : 0;
-  x = { v, f, todos, letras: [], letras2: [], sub: '', sub2: '', retraso: r?.retraso ?? 0, audio, velocidad: 1, leidas: new Map() };
+  x = { v, f, todos, letras: [], letras2: [], sub: '', sub2: '', retraso: r?.retraso ?? 0, escala: r?.escala ?? 1, audio, velocidad: 1, corta: new AbortController(), leidas: new Map() };
   const desde = r && !r.visto && r.t > 15 && r.t < (f.dur || Infinity) - 5 ? r.t : 0;
   motor.velocidad(1);
   motor.volumen(gustos.volumen);
+  mismoVolumen(x, true);
   motor.abrir(v, f, desde, audio);
   if (desde) decir('Sigues en ' + hora(desde));
-  $('otro').hidden = !siguiente(v, todos);
+  pintarCola();
   $('mini').hidden = movil && esAudio(v);
   $('punta').querySelector('img')!.hidden = true;
-  $('menus').querySelector('[data-menu=velocidad]')!.textContent = '1×';
-  $('menus').querySelector<HTMLElement>('[data-menu=intro]')!.hidden = !claveSerie(v);
+  delMenu('intro').hidden = !claveSerie(v);
+  delMenu('cola').hidden = !esAudio(v);
+  pintarMas();
   introSaltada = false;
   olvidarPrevias();
   $('marcas').replaceChildren(...(v.marcas ?? []).map(m => { const i = crear('i'); i.style.left = m.t / f.dur * 100 + '%'; return i; }));
@@ -99,6 +114,7 @@ export async function ver(v: Video, todos: Video[], volver: () => void) {
   mirarFrases();
   void puente.apps().then(a => { hayApps = a; }, () => {});
   vigilarSubs(n);
+  if (!movil) void buscarIntro(x);   // en Android, cuando el motor ya sabe cuánto dura
 }
 /** En los audios, la carátula (o el dibujo del sonido) y el título en grande */
 function ponerPortada(v: Video) {
@@ -116,6 +132,7 @@ const corto = (v: Video, dur: number) => esAudio(v) && dur < 900;
 export function cerrar() {
   turno++;
   guardar();
+  x?.corta.abort();
   x = null;
   motor.cerrar();
   if (modo !== 'normal') cambiarModo('normal');
@@ -134,7 +151,7 @@ function guardar() {
   if (!x || !motor.dur || (motor.cargando && !motor.t)) return;
   const t = motor.t, dur = motor.dur;
   if (corto(x.v, dur)) return;
-  recordar(x.v, { t, dur, visto: t >= dur * .94, audio: x.audio, retraso: x.retraso });
+  recordar(x.v, { t, dur, visto: t >= dur * .94, audio: x.audio, retraso: x.retraso, escala: x.escala });
 }
 setInterval(() => { if (x && !motor.parado) guardar(); }, 5000);
 addEventListener('pagehide', guardar);
@@ -168,11 +185,13 @@ async function ponerSub(cual: 1 | 2, id: string, aMano = true) {
   try {
     const l = await leer(y, id);
     if (n !== turno || (cual === 1 ? y.sub : y.sub2) !== id) return;
-    if (cual === 1) y.letras = l; else { y.letras2 = l; mirarFrases(); }
+    if (cual === 1) { y.letras = l; void cuadrarSolo(y, id); } else { y.letras2 = l; mirarFrases(); }
     $('dicho').hidden = true;
     pintar();
   } catch (e) { if (n === turno) decir((e as Error).message, true); } finally { clearTimeout(espera); }
 }
+/** De la hora del vídeo a la de sus subtítulos */
+const enSubs = (t: number) => (t - (x?.retraso ?? 0)) / (x?.escala ?? 1);
 function leer(y: Viendo, id: string) {
   let l = y.leidas.get(id);
   if (!l) {
@@ -184,7 +203,7 @@ function leer(y: Viendo, id: string) {
 }
 
 // ---- la lista de frases ----
-const frases = new Frases({ t: () => motor.t - (x?.retraso ?? 0), ir: t => { $('fin').hidden = true; clearInterval(cuenta); motor.ir(t + (x?.retraso ?? 0)); pintar(); }, play: () => motor.play(), pausa: () => motor.pausa(), parado: () => motor.parado });
+const frases = new Frases({ t: () => enSubs(motor.t), ir: t => { $('fin').hidden = true; clearInterval(cuenta); motor.ir(t * (x?.escala ?? 1) + (x?.retraso ?? 0)); pintar(); }, play: () => motor.play(), pausa: () => motor.pausa(), parado: () => motor.parado });
 let puestas = '';   // de qué subtítulos son las de la lista
 /** Las de los subtítulos puestos; sin ninguno, las de tu idioma o las primeras */
 const fuente = () => x!.sub || (x!.f.subs.find(s => s.idioma === (gustos.idioma || 'es')) ?? x!.f.subs[0])?.id || '';
@@ -279,19 +298,132 @@ function pintar() {
     $('dale').setAttribute('aria-label', motor.parado ? 'Reproducir' : 'Pausa');
     if (motor.parado) { cine.classList.remove('solo'); guardar(); } else asomar();
   }
-  if (!x.sub.startsWith('dentro') || !motor.dentro) poner('letra1', enEl(x.letras, motor.t - x.retraso));
-  poner('letra2', enEl(x.letras2, motor.t - x.retraso));
+  if (!x.sub.startsWith('dentro') || !motor.dentro) poner('letra1', enEl(x.letras, enSubs(motor.t)));
+  poner('letra2', enEl(x.letras2, enSubs(motor.t)));
   mirarIntro();
   frases.pasa();
+  mirarApagado();
 }
 
 // ---- la intro ----
 let introSaltada = false;
-function saltarIntro() { const i = x && intro(claveSerie(x.v)); if (!i) return; introSaltada = true; motor.ir(i.a); decir('Intro saltada'); }
+/** La que marcaste tú manda; si no, la que se ha encontrado sola */
+function suIntro() {
+  if (!x) return null;
+  const i = intro(claveSerie(x.v));
+  return i?.no ? null : i && i.a > i.de ? i : x.intro ? { ...x.intro, sola: i?.sola } : null;
+}
+function saltarIntro() { const i = suIntro(); if (!i) return; introSaltada = true; motor.ir(i.a); decir('Intro saltada'); }
 function mirarIntro() {
-  const i = intro(claveSerie(x!.v)), t = motor.t, esta = !!i && i.a > i.de && !arrastrando && t >= i.de && t < i.a - 1;
+  const i = suIntro(), t = motor.t, esta = !!i && !arrastrando && t >= i.de && t < i.a - 1;
   if (esta && i.sola && !introSaltada && !motor.parado && !motor.cargando) return saltarIntro();
   $('saltar').hidden = !esta;
+}
+const MIRA = 600;   // las intros van al principio: con diez minutos sobra
+const suHuella = (v: Video, dura: number, corta: AbortSignal) => enFila(() => huella(escuchar(v.id, 0, dura, 0, corta)));
+/** Compara el sonido con el de otro episodio: lo que suena igual en los dos es la intro. Después basta con reconocerla */
+async function buscarIntro(y: Viendo) {
+  const serie = claveSerie(y.v), i = intro(serie), dur = motor.dur || y.f.dur || y.v.dur || 0;
+  if (!serie || y.intro || i?.no || (i && i.a > i.de) || buscando === y || !dur) return;
+  const suyos = y.todos.filter(v => claveSerie(v) === serie && v.id !== y.v.id), sig = siguiente(y.v, y.todos);
+  suyos.sort((a, b) => Number(b === sig) - Number(a === sig) || Math.abs(cap(a) - cap(y.v)) - Math.abs(cap(b) - cap(y.v)));
+  const con = [i?.huella?.slice(0, 40) ?? '', ...suyos.slice(0, 2).map(v => clave(v))].join('|'), r = recuerdo(y.v)?.intro;
+  if (r?.a) { y.intro = r; return pintar(); }
+  if (r?.con === con || (!suyos.length && !i?.huella)) return;
+  buscando = y;
+  try {
+    await new Promise(r => setTimeout(r, 1500));   // primero, que arranque el vídeo
+    if (x !== y) return;
+    const s = y.corta.signal, dura = Math.min(MIRA, dur * .5), mia = await suHuella(y.v, dura, s);
+    let sale = i?.huella ? await encontrar(deLetras(i.huella), mia) : null;
+    for (const otro of sale ? [] : suyos.slice(0, 2)) {
+      let suya: Huella;
+      try { suya = await suHuella(otro, dura, s); } catch (e) { if (s.aborted) throw e; continue; }
+      const c = await comun(mia, suya);
+      if (!c) continue;
+      sale = { de: c.a * PULSO, a: (c.a + c.largo) * PULSO };
+      ponerIntro(serie, { de: 0, a: 0, ...intro(serie), huella: aLetras(mia.slice(c.a, c.a + c.largo)) });
+      if (x === y && !i?.huella) decir(`He encontrado la intro: ${hora(sale.de)} a ${hora(sale.a)}`, true);
+      break;
+    }
+    if (s.aborted) return;
+    recordar(y.v, { intro: sale ? { ...sale, con } : { de: 0, a: 0, con } });
+    if (sale) y.intro = sale;
+  } catch (e) { if (!y.corta.signal.aborted) console.error('intro', e); } finally {
+    if (buscando === y) buscando = null;
+    if (x === y) { pintar(); if (!menu.hidden && menu.dataset.cual === 'intro') abrirMenu('intro'); }
+  }
+}
+let buscando: Viendo | null = null;
+const cap = (v: Video) => { const t = leerNombre(v.nombre); return t.temporada! * 1000 + t.episodio!; };
+
+// ---- subtítulos cuadrados solos ----
+/** Escucha cuándo hablan y lo encaja con cuándo salen las letras. null si no lo ve claro */
+async function ajustar(y: Viendo, l: Frase[]) {
+  const dur = motor.dur || y.f.dur, s = y.corta.signal, sitios = !dur ? [] : dur < 1500 ? [{ t: 0, d: dur }] : [.12, .47, .8].map(k => ({ t: dur * k, d: 420 }));
+  return enFila(async () => {
+    const trozos = [];
+    for (const { t, d } of sitios) trozos.push({ t, v: await voz(escuchar(y.v.id, t, d, y.audio, s)) });
+    return trozos.length ? cuadrar(l, trozos.filter(t => t.v[0].length > 100)) : null;
+  });
+}
+const signo = (n: number) => `${n > 0 ? '+' : ''}${String(n).replace('.', ',')} s`;
+function ponerAjuste(y: Viendo, retraso: number, escala: number) { y.retraso = retraso; y.escala = escala; frases.soltar(); guardar(); pintar(); }
+/** Los que vienen en un archivo aparte suelen ser de otra copia. Una vez por archivo, y solo si se nota y está claro */
+async function cuadrarSolo(y: Viendo, id: string) {
+  const r = recuerdo(y.v);
+  if (!id.startsWith('fuera') || esAudio(y.v) || r?.cuadrado === id || y.retraso || y.escala !== 1 || y.letras.length < 20) return;
+  try {
+    await new Promise(r => setTimeout(r, 2000));
+    if (x !== y || y.sub !== id) return;
+    const a = await ajustar(y, y.letras);
+    if (x !== y || y.sub !== id || y.retraso || y.escala !== 1) return;
+    recordar(y.v, { cuadrado: id });
+    if (!a || (a.escala === 1 && Math.abs(a.retraso) < .6)) return;
+    ponerAjuste(y, a.retraso, a.escala);
+    decir('Subtítulos cuadrados: ' + (a.escala === 1 ? signo(a.retraso) : 'iban a otra velocidad'), true);
+  } catch (e) { if (!y.corta.signal.aborted) console.error('cuadrar', e); }
+}
+
+// ---- la música: el orden, repetir y el mismo volumen ----
+const delMenu = (l: string) => $('menus').querySelector<HTMLElement>(`[data-menu=${l}]`)!;
+function ordenar(v: Video, todos: Video[]) { const l = cola.lista ?? disco(v, todos); cola.orden = gustos.azar ? barajar(l, v) : l; }
+const proxima = (y: Viendo, cuanto: 1 | -1 = 1) => esAudio(y.v) ? paso(cola.orden, y.v, cuanto, gustos.repetir === 'todo') : cuanto > 0 ? siguiente(y.v, y.todos) : null;
+function anterior() { if (!x) return; const a = motor.t < 4 && proxima(x, -1); if (a) void ir(a); else motor.ir(0); }
+function pintarCola() { if (!x) return; $('otro').hidden = !proxima(x); $('previa').hidden = !esAudio(x.v); }
+/** Mide la canción y la sube o la baja. Si es nueva se mide mientras empieza; la siguiente, antes de que toque */
+function mismoVolumen(y: Viendo, ya = false) {
+  const si = esAudio(y.v) && gustos.igual !== false, db = si ? fuerza(y.v) : 0;
+  motor.ganancia(db ?? 0, ya);
+  if (!si) return;
+  void (async () => {
+    if (db === undefined) { await medir(y.v, y); if (x === y && gustos.igual !== false) motor.ganancia(fuerza(y.v) ?? 0, false); }
+    const sig = x === y && proxima(y);
+    if (sig) await medir(sig, y);
+  })();
+}
+async function medir(v: Video, y: Viendo) {
+  if (fuerza(v) !== undefined) return;
+  try { ponerFuerza(v, await enFila(() => igualar(escuchar(v.id, 0, MIRA, 0, y.corta.signal)))); } catch (e) { if (!y.corta.signal.aborted) console.error('volumen', e); }
+}
+
+// ---- apagado solo ----
+let apagar: 0 | 'fin' | number = 0;   // a qué hora, o al acabar este
+function mirarApagado() {
+  if (typeof apagar !== 'number' || !apagar || Date.now() < apagar) return pintarMas();
+  apagar = 0;
+  apagado();
+}
+function apagado() {
+  clearInterval(cuenta);
+  if (x) { motor.pausa(); guardar(); decir('Apagado', true); }
+  if (!$('fin').hidden) $('fin').querySelector('h2')!.textContent = 'Apagado';
+  pintarMas();
+}
+setInterval(mirarApagado, 1000);
+function pintarMas() {
+  const quedan = typeof apagar === 'number' && apagar ? Math.ceil((apagar - Date.now()) / 60000) + ' min' : apagar ? 'al acabar' : '', v = x && x.velocidad !== 1 ? String(x.velocidad).replace('.', ',') + '×' : '', t = ['Más', v, quedan].filter(Boolean).join(' / ');
+  if (delMenu('mas').textContent !== t) delMenu('mas').textContent = t;
 }
 let pintado = 0;   // con doce veces por segundo sobra, y gasta menos batería
 (function vuelta(ya: number) { if (x && !motor.parado && ya - pintado > 80) { pintado = ya; pintar(); } requestAnimationFrame(vuelta); })(0);
@@ -299,13 +431,16 @@ let pintado = 0;   // con doce veces por segundo sobra, y gasta menos batería
 let cuenta: ReturnType<typeof setInterval> | undefined;
 function acabar() {
   if (!x) return;
-  const { v, todos } = x, sig = siguiente(v, todos), g = $('fin').lastElementChild!, h = $('fin').querySelector('h2')!;
+  const { v } = x, quieto = apagar === 'fin', sig = proxima(x), g = $('fin').lastElementChild!, h = $('fin').querySelector('h2')!;
   if (!corto(v, motor.dur)) recordar(v, { t: motor.dur, dur: motor.dur, visto: true });
-  if (sig && esAudio(v)) return void ir(sig);   // la música no espera
+  if (quieto) apagar = 0;
+  else if (esAudio(v) && gustos.repetir === 'una') { motor.ir(0); return motor.play(); }
+  else if (sig && esAudio(v)) return void ir(sig);   // la música no espera
   clearInterval(cuenta);
   g.replaceChildren();
   const quitar = () => { clearInterval(cuenta); $('fin').hidden = true; };
-  if (sig) {
+  if (quieto) h.textContent = 'Apagado';
+  else if (sig) {
     let quedan = 8;
     const va = () => { quitar(); void ir(sig); };
     const pinta = () => { h.textContent = `Siguiente en ${quedan}: ${nombreDe(sig)}`; };
@@ -313,13 +448,14 @@ function acabar() {
     cuenta = setInterval(() => { if (--quedan <= 0) va(); else pinta(); }, 1000);
     g.append(boton('Ver ya', va), boton('Ahora no', () => { quitar(); }));
   } else h.textContent = 'Se acabó';
+  if (quieto && sig) g.append(boton('Siguiente', () => { quitar(); void ir(sig); }));
   if (!sig) g.append(boton('Otra vez', () => { quitar(); motor.ir(0); motor.play(); }));
   if (hay('log') && !v.titulo && !esAudio(v)) g.append(boton('Apuntar en Atomic Log', () => { clearInterval(cuenta); void pasar('log'); }));
   g.append(boton('Volver', cerrar));
   $('fin').hidden = false;
   cine.classList.remove('solo');
 }
-const ir = (v: Video) => ver(v, x!.todos, alCerrar).catch(e => decir(e.message, true));
+const ir = (v: Video) => abrirlo(v, x!.todos, alCerrar).catch(e => decir(e.message, true));
 
 async function pasar(a: AppId) {
   if (!x) return;
@@ -344,9 +480,23 @@ function abrirMenu(cual: string) {
     menu.append(opciones('Tamaño', 'letra', [['pequena', 'Pequeño'], ['normal', 'Normal'], ['grande', 'Grande']], gustos.letra, v => { gusto({ letra: v as 'normal' }); letra(); }));
     if (y.sub.startsWith('fuera') || (y.sub && !motor.dentro)) {
       const f = crear('fieldset'), g = crear('div', 'grupo'), cuanto = crear('span', 'dato');
-      const mueve = (d: number) => { y.retraso = Math.round((y.retraso + d) * 100) / 100; cuanto.textContent = `${y.retraso > 0 ? '+' : ''}${String(y.retraso).replace('.', ',')} s`; guardar(); pintar(); };
+      const mueve = (d: number) => { y.retraso = Math.round((y.retraso + d) * 100) / 100; cuanto.textContent = signo(y.retraso); guardar(); pintar(); };
       mueve(0);
       g.append(boton('Antes', () => mueve(-.25)), cuanto, boton('Después', () => mueve(.25)));
+      const solo = boton('Cuadrarlos solos', () => {
+        solo.disabled = true;
+        solo.textContent = 'Escuchando…';
+        const id = y.sub, dilo = (t: string) => { if (x === y) { decir(t, true); if (!menu.hidden && menu.dataset.cual === 'subs') abrirMenu('subs'); } };
+        void leer(y, id).then(l => ajustar(y, l)).then(a => {
+          if (x !== y || y.sub !== id) return;
+          recordar(y.v, { cuadrado: id });
+          if (!a) return dilo('No lo veo claro. Prueba a moverlos tú.');
+          ponerAjuste(y, a.retraso, a.escala);
+          dilo('Subtítulos cuadrados: ' + signo(a.retraso));
+        }).catch(e => dilo((e as Error).message));
+      });
+      g.append(solo);
+      if (y.escala !== 1) g.append(boton('Como venían', () => { ponerAjuste(y, 0, 1); abrirMenu('subs'); }));
       f.append(crear('legend', '', 'Si no cuadran'), g);
       menu.append(f);
     }
@@ -359,15 +509,29 @@ function abrirMenu(cual: string) {
     menu.append(opciones('Cómo se oye', 'sonido', [['', 'Normal'], ['voces', 'Voces claras'], ['noche', 'Modo noche']], gustos.sonido ?? '', v => { gusto({ sonido: v as Sonido }); motor.sonido(v as Sonido); }),
       crear('p', 'pequeno', 'Voces claras sube los diálogos. Modo noche baja lo fuerte y sube lo flojo.'));
   } else if (cual === 'intro') {
-    const serie = claveSerie(y.v), i = intro(serie), g = crear('div', 'grupo');
-    const marcar = (n: { de: number; a: number }) => { introSaltada = true; ponerIntro(serie, { ...intro(serie), ...n }); abrirMenu('intro'); pintar(); };
-    menu.append(crear('h3', '', 'La intro de ' + leerNombre(y.v.nombre).titulo), crear('p', '', 'Márcala una vez y vale para todos sus episodios.'));
+    const serie = claveSerie(y.v), suya = intro(serie), i = suya && (suya.de || suya.a) ? suya : undefined, va = suIntro(), g = crear('div', 'grupo');
+    const marcar = (n: { de: number; a: number }) => { introSaltada = true; ponerIntro(serie, { ...suya, no: false, ...n }); abrirMenu('intro'); pintar(); };
+    menu.append(crear('h3', '', 'La intro de ' + leerNombre(y.v.nombre).titulo), crear('p', '', i ? 'La has marcado tú. Vale para todos sus episodios.' : suya?.no ? 'No la busco en esta serie.' : va ? `La he encontrado sola: de ${hora(va.de)} a ${hora(va.a)}.` : buscando === y ? 'Buscándola: comparo el sonido con otro episodio…' : 'No la he encontrado. Márcala una vez y vale para todos sus episodios.'));
     g.append(boton(`Empieza aquí${i ? ' / ' + hora(i.de) : ''}`, () => marcar({ de: motor.t, a: i && i.a > motor.t ? i.a : 0 })),
       boton(`Acaba aquí${i?.a ? ' / ' + hora(i.a) : ''}`, () => marcar({ de: i && i.de < motor.t ? i.de : 0, a: motor.t })));
     menu.append(g);
-    if (i?.a) menu.append(opciones('Cuando llegue', 'intro', [['', 'Enseñar un botón'], ['sola', 'Saltarla sola']], i.sola ? 'sola' : '', v => ponerIntro(serie, { ...intro(serie)!, sola: !!v })));
-    if (i) menu.append(boton('Quitar la marca', () => { ponerIntro(serie, null); abrirMenu('intro'); pintar(); }));
-  } else if (cual === 'velocidad') menu.append(opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))));
+    menu.append(opciones('Cuando llegue', 'intro', [['', 'Enseñar un botón'], ['sola', 'Saltarla sola'], ['no', 'Nada']], suya?.no ? 'no' : suya?.sola ? 'sola' : '', v => { ponerIntro(serie, { de: 0, a: 0, ...intro(serie), sola: v === 'sola', no: v === 'no' }); if (v !== 'no') void buscarIntro(y); pintar(); }));
+    if (i) menu.append(boton('Quitar la marca', () => { ponerIntro(serie, { ...suya!, de: 0, a: 0 }); void buscarIntro(y); abrirMenu('intro'); pintar(); }));
+  } else if (cual === 'cola') {
+    const rehacer = () => { ordenar(y.v, y.todos); pintarCola(); mismoVolumen(y); }, g = crear('div', 'opciones'), f = crear('fieldset');
+    menu.append(opciones('Orden', 'azar', [['', 'Seguidas'], ['si', 'Al azar']], gustos.azar ? 'si' : '', v => { gusto({ azar: !!v }); rehacer(); }),
+      opciones('Repetir', 'repetir', [['', 'Nada'], ['todo', 'Todas'], ['una', 'Esta']], gustos.repetir ?? '', v => { gusto({ repetir: v as '' }); rehacer(); }),
+      opciones('Volumen', 'igual', [['si', 'El mismo en todas'], ['', 'Como venga']], gustos.igual === false ? '' : 'si', v => { gusto({ igual: !!v }); mismoVolumen(y); }));
+    for (const l of lasListas()) {
+      const e = crear('label'), c = crear('input'), k = clave(y.v);
+      Object.assign(c, { type: 'checkbox', checked: l.claves.includes(k) });
+      c.onchange = () => ponerLista(l.nombre, c.checked ? [...l.claves.filter(z => z !== k), k] : l.claves.filter(z => z !== k));
+      e.append(c, crear('span', '', l.nombre));
+      g.append(e);
+    }
+    f.append(crear('legend', '', 'Está en tus listas'), g);
+    menu.append(g.childElementCount ? f : crear('p', 'pequeno', 'Las listas se hacen en el inicio, en la biblioteca.'));
+  } else if (cual === 'mas') menu.append(opciones('Apagarse solo', 'apagar', [['0', 'No'], ...[15, 30, 45, 60, 90].map(n => [String(n), n + ' min'] as [string, string]), ['fin', 'Al acabar este']], apagar === 'fin' ? 'fin' : typeof apagar === 'number' && apagar ? '' : '0', v => { apagar = v === 'fin' ? v : Number(v) && Date.now() + Number(v) * 60000; pintarMas(); decir(!apagar ? 'No se apaga' : v === 'fin' ? 'Se para al acabar este' : `Se para en ${v} minutos`, true); }), opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))));
   else {
     menu.append(crear('h3', '', 'Pasárselo a otra app'));
     const g = crear('div', 'grupo');
@@ -395,7 +559,7 @@ export function resumenLog(v: Video, l: EnLog[]): string {
   return `En Atomic Log: ${ESTADOS[f.estado] ?? f.estado}${va}${f.nota ? `, le pusiste un ${f.nota}` : ''}`;
 }
 function cerrarMenu() { menu.hidden = true; for (const b of $('menus').querySelectorAll('[data-menu]')) b.setAttribute('aria-expanded', 'false'); asomar(); }
-function velocidad(v: number) { x!.velocidad = v; motor.velocidad(v); $('menus').querySelector('[data-menu=velocidad]')!.textContent = String(v).replace('.', ',') + '×'; }
+function velocidad(v: number) { x!.velocidad = v; motor.velocidad(v); pintarMas(); }
 const letra = () => { cine.dataset.letra = gustos.letra; };
 letra();
 
@@ -435,7 +599,8 @@ $('volver').onclick = cerrar;
 $('dale').onclick = alternar;
 $('atras').onclick = () => saltar(-10);
 $('alante').onclick = () => saltar(10);
-$('otro').onclick = () => { const s = x && siguiente(x.v, x.todos); if (s) void ir(s); };
+$('otro').onclick = () => { const s = x && proxima(x); if (s) void ir(s); };
+$('previa').onclick = anterior;
 $('mini').onclick = () => movil ? puente.cine!('mini') : cambiarModo(modo === 'mini' ? 'normal' : 'mini');
 $('completa').onclick = () => movil ? puente.cine!('girar') : cambiarModo(modo === 'completa' ? 'normal' : 'completa');
 $('mudo').onclick = mudo;
@@ -582,7 +747,7 @@ addEventListener('keydown', e => {
   if (en.matches('button') && (tecla === ' ' || tecla === 'enter')) return;
   const hace: Record<string, () => void> = {
     ' ': alternar, k: alternar, arrowleft: () => saltar(-10), arrowright: () => saltar(10), arrowup: () => volumen(gustos.volumen + .05), arrowdown: () => volumen(gustos.volumen - .05),
-    o: () => { if (!$('saltar').hidden) saltarIntro(); }, f: () => $('completa').click(), i: () => $('mini').click(), m: mudo, n: () => $('otro').click(),
+    o: () => { if (!$('saltar').hidden) saltarIntro(); }, f: () => $('completa').click(), i: () => $('mini').click(), m: mudo, n: () => $('otro').click(), p: () => { if (!$('previa').hidden) anterior(); },
     s: () => { const s = x!.sub ? '' : x!.f.subs[0]?.id ?? ''; void ponerSub(1, s); decir(s ? 'Subtítulos puestos' : 'Sin subtítulos'); },
     l: () => $('verfrases').hidden ? decir('No tiene subtítulos') : $('verfrases').click(), r: () => void conFrases(() => frases.otraVez()), a: () => void conFrases(() => frases.mover(-1)), d: () => void conFrases(() => frases.mover(1)),
     '<': () => velocidad(Math.max(.5, x!.velocidad - .25)), '>': () => velocidad(Math.min(2, x!.velocidad + .25)),
@@ -601,4 +766,5 @@ if (movil) {
   volumen(gustos.volumen, false);
   puente.alCambiarModo?.(m => { modo = m; pintarModo(); });
   navigator.mediaSession?.setActionHandler('nexttrack', () => $('otro').click());
+  navigator.mediaSession?.setActionHandler('previoustrack', anterior);
 }

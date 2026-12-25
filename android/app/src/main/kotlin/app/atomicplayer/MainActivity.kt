@@ -152,6 +152,11 @@ class MainActivity : Activity() {
             return try {
                 if (ruta.startsWith("/foto/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.foto(ruta.substringAfterLast('/'))))
                 if (ruta.startsWith("/fotograma/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.fotograma(ruta.substringAfterLast('/'), r.url.getQueryParameter("t")?.toDoubleOrNull() ?: 0.0)))
+                if (ruta.startsWith("/oido/")) {
+                    val u = r.url
+                    fun n(k: String) = u.getQueryParameter(k)?.toDoubleOrNull() ?: 0.0
+                    return WebResourceResponse("application/octet-stream", null, Oido(applicationContext, videos.uri(ruta.substringAfterLast('/'))).abrir(n("t"), n("d"), n("a").toInt()))
+                }
                 val archivo = if (ruta == "/") "index.html" else ruta.removePrefix("/")
                 val tipo = when (archivo.substringAfterLast('.')) {
                     "html" -> "text/html"

@@ -73,7 +73,7 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
             override fun onPause() = p.pause()
             override fun onSeekTo(ms: Long) = p.seekTo(ms)
             override fun onSkipToNext() = cuenta("siguiente", 0)
-            override fun onSkipToPrevious() = p.seekTo(0)
+            override fun onSkipToPrevious() = cuenta("anterior", 0)
             override fun onFastForward() = p.seekTo(p.currentPosition + 10_000)
             override fun onRewind() = p.seekTo(maxOf(0, p.currentPosition - 10_000))
         })
@@ -118,6 +118,7 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
             "pausa" -> p.pause()
             "ir" -> { p.seekTo((d.getDouble("t") * 1000).toLong()); contar() }
             "sonido" -> sonidos.modo = d.optString("m")
+            "ganancia" -> sonidos.ganar(d.getDouble("db"), d.getBoolean("ya"))
             "llenar" -> { llena = d.getBoolean("si"); vista.requestLayout() }
             // la lista de frases ocupa un lado: la imagen se aparta
             "hueco" -> vista.setPadding(0, (vista.height * d.getDouble("arriba")).toInt(), (vista.width * d.getDouble("derecha")).toInt(), (vista.height * d.getDouble("abajo")).toInt())

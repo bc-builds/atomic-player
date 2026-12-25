@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+/** Un episodio que suena a lo suyo, salvo quince segundos de sintonía que empiezan en «antes» */
+export const episodio = (n, antes, dura) => {
+  const suyo = (k, d) => `anoisesrc=c=pink:r=44100:a=0.4:s=${n * 10 + k}:d=${d},tremolo=f=${2 + n + k}:d=0.9[s${k}]`;
+  return ['-filter_complex', `${suyo(1, antes)};aevalsrc='0.3*sin(2*PI*t*(330+70*floor(mod(t*3.1,8))))+0.2*sin(2*PI*t*(900+190*floor(mod(t*1.3,6))))+0.15*sin(2*PI*t*(1500+100*floor(mod(t*4.7,11))))':s=44100:d=15[i];${suyo(2, dura - 15 - antes)};[s1][i][s2]concat=n=3:v=0:a=1[a]`];
+};
 const correr = promisify(execFile), FF = process.env.FFMPEG ?? 'ffmpeg';
 export async function casa({ falsas = true } = {}) {
   const C = mkdtempSync(join(tmpdir(), 'casa ñu ')), dir = (...p) => { const d = join(C, ...p); mkdirSync(d, { recursive: true }); return d; };

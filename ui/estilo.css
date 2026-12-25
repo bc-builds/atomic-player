@@ -57,6 +57,16 @@ p { margin: 0 0 14px; }
 #serie { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 0 0 24px; width: fit-content; background: var(--n); box-shadow: 0 0 0 6px var(--n); }
 #serie[hidden] { display: none; }
 #serie .accion { margin: 0; }
+.casilla > .puesto { z-index: 1; opacity: 1; background: var(--b); color: var(--n); padding: 6px 12px; pointer-events: none; }
+.elegida { outline: 3px solid var(--b); outline-offset: -3px; }
+#listas, #lista, #elijo { margin: 0 0 24px; width: fit-content; max-width: 100%; background: var(--n); box-shadow: 0 0 0 6px var(--n); }
+#lista, #elijo { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+#listas[hidden], #lista[hidden], #elijo[hidden] { display: none; }
+#listas .accion { overflow-wrap: anywhere; }
+#lista h3 { overflow-wrap: anywhere; }
+/* siempre a mano mientras vas tocando canciones */
+#elijo { position: sticky; top: calc(10px + var(--arriba)); z-index: 4; }
+#tirador:not([hidden]) ~ main #elijo { top: 42px; }
 #biblioteca { scroll-margin-top: calc(20px + var(--arriba)); }
 
 /* ---- listas ---- */
@@ -127,7 +137,7 @@ p { margin: 0 0 14px; }
 .solo #saltar { visibility: visible; bottom: calc(100% - 60px); }
 #menu:not([hidden]) + #saltar { display: none; }
 .botones { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; margin-top: 12px; }
-.botones .accion { min-height: 44px; }
+.botones .accion { min-height: 44px; white-space: nowrap; }
 .botones .lleno { padding: 0 20px; display: grid; place-items: center; }
 .botones [aria-expanded=true] { background: var(--b); color: var(--n); }
 #menus { margin-left: auto; }
@@ -194,8 +204,9 @@ legend { padding: 0; font-size: 13px; margin-bottom: 8px; }
 }
 /* móvil tumbado: poco alto */
 @media (max-height: 480px) and (min-width: 600px) {
-  .movil .botones { flex-wrap: nowrap; }
-  .movil .botones .grupo { flex-wrap: nowrap; }
+  .movil:not(.mini) #portada { bottom: var(--mando, 120px); top: calc(45px + var(--arriba)); }
+  .movil #portada img:not([hidden]) { max-height: 26vh; width: auto; }
+  .movil #atras, .movil #alante { display: none; }   /* ya está el doble toque, y así cabe en una fila */
   .movil .botones .accion { padding: 8px 9px; }
   .movil .botones .lleno { padding: 0 16px; }
   #frases input { min-height: 40px; height: 40px; }
