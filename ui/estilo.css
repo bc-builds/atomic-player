@@ -106,10 +106,12 @@ p { margin: 0 0 14px; }
 .todas :is([aria-current], button:hover) { background: var(--b); color: var(--n); }
 .todas time { font-variant-numeric: tabular-nums; }
 .todas small { display: block; font-size: 12px; }
-#portada { position: absolute; inset: calc(45px + var(--arriba)) 0 calc(125px + var(--abajo)); display: grid; grid-template-rows: minmax(0, 1fr) auto; place-items: center; gap: 24px; padding: 32px 24px; background: var(--n); }
-#portada[hidden] { display: none; }
+#portada { position: absolute; inset: calc(45px + var(--arriba)) 0 calc(125px + var(--abajo)); display: grid; grid-template-rows: minmax(0, 1fr) auto auto; place-items: center; gap: 24px; padding: 32px 24px; background: var(--n); }
+#portada[hidden], #portada .donde:empty { display: none; }
+.movil:not(.mini) #portada { bottom: var(--mando, 120px); }
 #portada img { max-width: 100%; max-height: 100%; min-height: 0; border: 1px solid var(--b); filter: grayscale(1) contrast(1.15); }
 #portada img[hidden] { display: none; }
+#portada .donde { font-weight: 400; font-size: 13px; grid-row: 3; }
 #portada p { margin: 0; grid-row: 2; font-weight: 600; font-size: clamp(16px, 2.4vw, 28px); line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
 .sonido #punta img { display: none; }
 .mini #portada { inset: 0 0 86px; padding: 12px; gap: 8px; }
@@ -120,6 +122,8 @@ p { margin: 0 0 14px; }
 .solo .controles { visibility: hidden; }
 #cabeza { top: 0; display: flex; align-items: center; gap: 18px; padding-top: var(--arriba); border-bottom: 1px solid var(--b); }
 #cabeza .accion { flex: none; border-width: 0 1px 0 0; margin: 0; min-height: 44px; }
+#cabeza #tele { margin-left: auto; border-width: 0 0 0 1px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entele .letras, .entele #mini, .entele #completa, .entele #bloquear { display: none; }
 #cabeza h2 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
 #mando { bottom: 0; padding: 12px 14px calc(12px + var(--abajo)); border-top: 1px solid var(--b); }
 .linea { display: flex; align-items: center; gap: 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -204,7 +208,6 @@ legend { padding: 0; font-size: 13px; margin-bottom: 8px; }
 }
 /* móvil tumbado: poco alto */
 @media (max-height: 480px) and (min-width: 600px) {
-  .movil:not(.mini) #portada { bottom: var(--mando, 120px); top: calc(45px + var(--arriba)); }
   .movil #portada img:not([hidden]) { max-height: 26vh; width: auto; }
   .movil #atras, .movil #alante { display: none; }   /* ya está el doble toque, y así cabe en una fila */
   .movil .botones .accion { padding: 8px 9px; }

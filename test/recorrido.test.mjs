@@ -66,7 +66,7 @@ test('la música: carátula, la siguiente sola y lo que Chromium no entiende', a
   await oye();
   assert.equal((await video()).src, 'app:/');
   await espera(() => { const i = document.querySelector('#portada img'); return !i.hidden && i.naturalWidth === 480; });
-  assert.equal(await p.locator('#portada p').textContent(), '1 - Primera');
+  assert.equal(await p.locator('#portada p').first().textContent(), '1 - Primera');
   await foto('musica');
   await ir(19); await espera(() => document.querySelector('#cabeza h2').textContent === '2 - Segunda');
   await oye();

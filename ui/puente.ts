@@ -1,5 +1,6 @@
 import { aTexto } from '../logica/subtitulos';
-import type { AppAtomic, AppId, EnLog, Ficha, Sub, Video } from '../logica/tipos';
+import type { Aparato } from '../logica/tele';
+import type { AppAtomic, AppId, EnLog, Ficha, Pista, Sub, Video } from '../logica/tipos';
 
 // Lo que la interfaz le pide al aparato. En el ordenador responde Electron (src/preload.ts); en Android, Kotlin.
 export interface Puente {
@@ -21,6 +22,15 @@ export interface Puente {
   /** Lo que se recuerda entre una vez y otra */
   leer(k: string): string | null;
   guardar(k: string, x: string): void;
+  /** La tele: buscarlas, hablar con una y prepararle lo que va a coger */
+  teles(): Promise<Aparato[]>;
+  teleConectar(id: string): Promise<void>;
+  teleMandar(ns: string, para: string, texto: string): Promise<void>;
+  teleAlCerrar(ns: string, para: string, texto: string): Promise<void>;
+  telePreparar(id: string, t: number, audio: number, como: number): Promise<ParaTele>;
+  teleSubs(vtt: string): Promise<void>;
+  teleSoltar(): Promise<void>;
+  alDeLaTele(f: (m: { ns: string; de: string; texto: string } | null) => void): void;
   /** Solo ordenador */
   alHaberNovedad?(f: (n: Novedad | null) => void): void;
   registrar?(f: File): Promise<{ video?: Video; sub?: Sub }>;
@@ -36,10 +46,11 @@ export interface Puente {
   pedirPermiso?(): Promise<boolean>;
   cine?: (orden: string, datos?: object) => void;
 }
+export interface ParaTele { directo: boolean; de: number; tipo: string; url: string; subs: string; foto: string; /** Solo Android: aquí se entera de lo que lleva dentro */ dur?: number; pistas?: { audios: Pista[]; subs: Pista[] } }
 export interface Novedad { version: string; url?: string; sola?: boolean }
 export type Modo = 'normal' | 'completa' | 'mini';
 interface Kotlin { leer(k: string): string | null; guardar(k: string, x: string): void; pedir(n: number, que: string, datos: string): void; cine(orden: string, datos: string): void }
-declare global { interface Window { Nativo?: Kotlin; ordenador?: Puente; responder?: unknown; llegan?: () => void } }
+declare global { interface Window { Nativo?: Kotlin; ordenador?: Puente; responder?: unknown; llegan?: () => void; delaTele?: (m: never) => void } }
 
 // el WebView de un Android sin actualizar no lo tiene
 if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...x) { this.textContent = ''; this.append(...x); };
@@ -60,6 +71,8 @@ function android(k: Kotlin): Puente {
     biblioteca: () => pedir('biblioteca'), abiertos: () => pedir('abiertos'), alLlegar: f => { window.llegan = f; }, elegir: () => pedir('elegir'),
     miniatura: async () => 0, mirar: id => pedir('mirar', { id }), sub: async (id, cual) => aTexto(Uint8Array.from(atob(await pedir<string>('sub', { id, cual })), c => c.charCodeAt(0))), cargarSub: () => pedir('cargarSub'),
     apps: () => pedir('apps'), pasar: (app, id, texto) => pedir('pasar', { app, id, texto }), novedad: () => pedir('novedad'), actualizar: url => pedir('actualizar', { url }),
+    teles: () => pedir('teles'), teleConectar: id => pedir('teleConectar', { id }), teleMandar: (ns, para, texto) => pedir('teleMandar', { ns, para, texto }), teleAlCerrar: (ns, para, texto) => pedir('teleAlCerrar', { ns, para, texto }),
+    telePreparar: (id, t, audio, como) => pedir('telePreparar', { id, t, audio, como }), teleSubs: vtt => pedir('teleSubs', { vtt }), teleSoltar: () => pedir('teleSoltar'), alDeLaTele: f => { window.delaTele = f; },
     leer: c => k.leer(c), guardar: (c, x) => k.guardar(c, x),
     pedirPermiso: () => pedir('pedirPermiso'), cine: (orden, datos = {}) => k.cine(orden, JSON.stringify(datos)),
   };

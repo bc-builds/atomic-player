@@ -12,7 +12,7 @@ import android.media.session.MediaSession
 import android.os.IBinder
 import android.util.Log
 
-/** Mientras suena un audio, el aviso con los mandos. Sin él, Android corta el sonido al rato de salir de la app */
+/** Mientras suena un audio o se ve en la tele, el aviso con los mandos. Sin él, Android corta el sonido al rato de salir de la app */
 class Sonando : Service() {
     override fun onBind(i: Intent?): IBinder? = null
     override fun onStartCommand(i: Intent?, f: Int, n: Int): Int {
@@ -26,11 +26,11 @@ class Sonando : Service() {
         private lateinit var aviso: Notification
         private var quiere = false
         private var marcha = false
-        fun poner(ctx: Context, sesion: MediaSession.Token, titulo: String) {
+        fun poner(ctx: Context, sesion: MediaSession.Token, titulo: String, donde: String = "Atomic Player") {
             val avisos = ctx.getSystemService(NotificationManager::class.java)
             avisos.createNotificationChannel(NotificationChannel("sonando", "Lo que suena", NotificationManager.IMPORTANCE_LOW))
             val abrir = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_MAIN), PendingIntent.FLAG_IMMUTABLE)
-            aviso = Notification.Builder(ctx, "sonando").setSmallIcon(R.drawable.icono_mono).setContentTitle(titulo).setContentText("Atomic Player").setContentIntent(abrir)
+            aviso = Notification.Builder(ctx, "sonando").setSmallIcon(R.drawable.icono_mono).setContentTitle(titulo).setContentText(donde).setContentIntent(abrir)
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setStyle(Notification.MediaStyle().setMediaSession(sesion)).build()
             val ya = quiere
             quiere = true

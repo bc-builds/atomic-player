@@ -35,7 +35,7 @@ class Tira : TrackOutput {
 
 /** Pasa por un vídeo sin reproducirlo y reparte lo de cada pista a quien diga «pista». «desde», en microsegundos */
 @OptIn(UnstableApi::class)
-fun recorrer(ctx: Context, uri: Uri, sigue: () -> Boolean, falla: String, desde: Long = 0, sabidas: () -> Unit = {}, pista: (Int, Int) -> TrackOutput) {
+fun recorrer(ctx: Context, uri: Uri, sigue: () -> Boolean, falla: String, desde: Long = 0, sabidas: () -> Unit = {}, saltado: () -> Unit = {}, pista: (Int, Int) -> TrackOutput) {
     val f = ctx.contentResolver.openFileDescriptor(uri, "r") ?: throw Aviso("El vídeo ya no está donde estaba.")
     ParcelFileDescriptor.AutoCloseInputStream(f).use { e ->
         val canal = e.channel
@@ -71,6 +71,7 @@ fun recorrer(ctx: Context, uri: Uri, sigue: () -> Boolean, falla: String, desde:
                 if (falta && todas) mapa?.let { m ->
                     falta = false
                     if (m.isSeekable) { val p = m.getSeekPoints(desde).first; abre.seek(p.position, desde); entra = entrar(p.position) }
+                    saltado()
                 }
             }
         } finally { abre.release() }

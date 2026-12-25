@@ -24,6 +24,7 @@ android {
         // Dónde mirar si hay versión nueva. Sin repositorio no mira
         buildConfigField("String", "REPOSITORIO", "\"${findProperty("repositorio") ?: ""}\"")
         buildConfigField("String", "API", "\"https://api.github.com\"")
+        buildConfigField("String", "TELE", "\"\"")
     }
     buildFeatures.buildConfig = true
     // La interfaz es la misma que la del ordenador. Antes hay que montarla: npm run build
@@ -45,6 +46,7 @@ android {
     }
     buildTypes.getByName("debug") {
         buildConfigField("String", "API", "\"http://10.0.2.2:8124\"")   // el ordenador, visto desde el emulador: test/android.mjs
+        buildConfigField("String", "TELE", "\"De mentira@10.0.2.2:8009\"")
     }
     buildTypes.getByName("release") {
         isMinifyEnabled = false
@@ -65,6 +67,7 @@ tasks.named("preBuild") { dependsOn(interfaz) }
 
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-muxer:1.11.1")   // cambiarle la caja a un vídeo para la tele
     // ffmpeg para lo que el móvil no trae: AC3, DTS, HEVC de 10 bits… (GPL-3.0)
     implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
     testImplementation("junit:junit:4.13.2")

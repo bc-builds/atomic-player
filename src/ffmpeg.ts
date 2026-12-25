@@ -58,4 +58,31 @@ export function flujo(ruta: string, desde: number, audio: number, copia: boolean
   p.stdout!.on('close', () => p.kill('SIGKILL'));   // la interfaz ha dejado de leer
   return Readable.toWeb(p.stdout!) as ReadableStream;
 }
+/** En qué segundo está la imagen entera desde la que se puede empezar a copiar */
+export function clave(ruta: string, t: number): Promise<number> {
+  return new Promise(ok => {
+    const p = lanzar(['-v', 'error', '-ss', String(t), '-noaccurate_seek', '-copyts', '-start_at_zero', '-i', ruta, '-map', '0:v:0', '-c', 'copy', '-frames:v', '1', '-f', 'framecrc', 'pipe:1']), reloj = setTimeout(() => p.kill('SIGKILL'), 10_000);
+    let s = '';
+    p.stdout!.on('data', d => { s += d; });
+    p.stderr!.resume();
+    p.on('error', () => ok(-1));
+    p.on('close', () => { clearTimeout(reloj); const b = /^#tb 0: (\d+)\/(\d+)/m.exec(s), m = /^0,\s*-?\d+,\s*(-?\d+)/m.exec(s); ok(b && m ? Math.max(0, Number(m[1]) * Number(b[1]) / Number(b[2])) : -1); });
+  });
+}
+const paraTele = new Set<ChildProcess>();
+/** Para la tele: un mp4 seguido que empieza en cero, que es como lo entiende. «de» es el segundo del vídeo que hace de cero; copiando, uno de los de clave() */
+export function flujoTele(ruta: string, de: number, audio: number, copia: boolean, video: boolean): Readable {
+  pararFlujoTele();
+  const suma = `aresample=48000:async=1:first_pts=0`;
+  const p = lanzar(['-v', 'error', ...(de > 0 ? ['-ss', String(copia ? de + .001 : de)] : []), ...(copia ? ['-noaccurate_seek', '-copyts', '-start_at_zero'] : []), '-i', ruta, ...(video ? ['-map', '0:v:0'] : ['-vn']), '-map', `0:a:${audio}?`, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    ...(!video ? [] : copia ? ['-c:v', 'copy', '-bsf:v', `setts=ts=TS-${de}/TB`] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '12M', '-bufsize', '12M', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-g', '50', '-vf', "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps='min(30,source_fps)'"]),
+    '-af', copia ? `atrim=start=${de},asetpts=PTS-${de}/TB,${suma}` : suma, '-c:a', 'aac', '-b:a', '192k', '-ac', '2',
+    '-movflags', '+frag_keyframe+empty_moov+default_base_moof+negative_cts_offsets', '-frag_duration', '2000000', '-f', 'mp4', 'pipe:1']);
+  paraTele.add(p);
+  p.stderr!.on('data', d => console.error('ffmpeg:', String(d).slice(0, 300)));
+  p.on('close', () => paraTele.delete(p));
+  p.stdout!.on('close', () => p.kill('SIGKILL'));
+  return p.stdout!;
+}
+export const pararFlujoTele = () => { for (const p of paraTele) p.kill('SIGKILL'); };
 export const pararFlujo = () => { sonando?.kill('SIGKILL'); sonando = null; };

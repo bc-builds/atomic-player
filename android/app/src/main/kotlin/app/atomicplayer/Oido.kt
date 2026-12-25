@@ -6,14 +6,10 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.DataReader
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.extractor.TrackOutput
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.Descifra
-import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -90,42 +86,17 @@ class Oido(private val ctx: Context, private val uri: Uri) {
         return ParcelFileDescriptor.AutoCloseInputStream(lee)
     }
 
-    private class Pista(private val pasa: Pasa8k, private val hasta: Double) : TrackOutput {
-        private var datos = ByteArray(16384)
-        private var n = 0
-        private var f: Format? = null
+    private class Pista(private val pasa: Pasa8k, private val hasta: Double) : Entera() {
         private var descifra: Descifra? = null
         private var mezcla = FloatArray(8192)
-        private fun cabe(mas: Int) { if (n + mas > datos.size) datos = datos.copyOf(maxOf(datos.size * 2, n + mas)) }
-        override fun format(x: Format) { if (f != null) return; f = x; if (x.sampleMimeType != MimeTypes.AUDIO_RAW) descifra = Descifra(x, ::suena) }
-        override fun sampleData(e: DataReader, cuanto: Int, puedeAcabar: Boolean, parte: Int): Int {
-            cabe(cuanto)
-            val r = e.read(datos, n, cuanto)
-            if (r == C.RESULT_END_OF_INPUT) { if (puedeAcabar) return r; throw EOFException() }
-            n += r
-            return r
-        }
-        override fun sampleData(d: ParsableByteArray, cuanto: Int, parte: Int) { cabe(cuanto); d.readBytes(datos, n, cuanto); n += cuanto }
-        override fun sampleMetadata(t: Long, marcas: Int, tamano: Int, detras: Int, c: TrackOutput.CryptoData?) {
+        override fun sabe(x: Format) { if (x.sampleMimeType != MimeTypes.AUDIO_RAW) descifra = Descifra(x, ::suena) }
+        override fun muestra(b: ByteArray, de: Int, cuanto: Int, t: Long, clave: Boolean) {
             if (pasa.harto || t / 1e6 > hasta + 1) { cerrar(); throw Harto() }
-            val de = n - detras - tamano
             val d = descifra
-            if (d != null) d.meter(datos, de, tamano, t) else crudo(ByteBuffer.wrap(datos, de, tamano).order(ByteOrder.LITTLE_ENDIAN), t)
-            datos.copyInto(datos, 0, n - detras, n)
-            n = detras
-        }
-        /** Un wav ya viene descifrado, pero cada uno a su manera */
-        private fun crudo(b: ByteBuffer, t: Long) {
+            if (d != null) { d.meter(b, de, cuanto, t); return }
             val x = f!!
-            val (bytes, lee) = when (x.pcmEncoding) {
-                C.ENCODING_PCM_16BIT -> 2 to { b.short / 32768f }
-                C.ENCODING_PCM_24BIT -> 3 to { ((b.get().toInt() and 255) or (b.get().toInt() and 255 shl 8) or (b.get().toInt() shl 16)) / 8388608f }
-                C.ENCODING_PCM_32BIT -> 4 to { b.int / 2147483648f }
-                C.ENCODING_PCM_FLOAT -> 4 to { b.float }
-                C.ENCODING_PCM_8BIT -> 1 to { ((b.get().toInt() and 255) - 128) / 128f }
-                else -> throw Aviso("No puedo escuchar este archivo.")
-            }
-            juntar(b.remaining() / bytes / x.channelCount, x.channelCount, x.sampleRate, t, lee)
+            val (bytes, lee) = Envasa.lector(ByteBuffer.wrap(b, de, cuanto).order(ByteOrder.LITTLE_ENDIAN), x.pcmEncoding)
+            juntar(cuanto / bytes / x.channelCount, x.channelCount, x.sampleRate, t, lee)
         }
         private fun suena(b: ByteBuffer, canales: Int, hz: Int, t: Long) = juntar(b.remaining() / 2 / canales, canales, hz, t) { b.short / 32768f }
         private inline fun juntar(cuantas: Int, canales: Int, hz: Int, t: Long, lee: () -> Float) {

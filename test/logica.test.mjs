@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agrupar, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
+import { aVtt, Desempaqueta, empaquetar } from '../dist/logica/tele.mjs';
 import { barajar, disco, paso } from '../dist/logica/cola.mjs';
 import { aLetras, comun, cuadrar, deLetras, encontrar, huella, igualar, PULSO, voz } from '../dist/logica/oido.mjs';
 import { aTexto, enEl, leerSubs, ultima } from '../dist/logica/subtitulos.mjs';
@@ -72,6 +73,26 @@ test('decide si hay que convertir', () => {
 });
 test('la última frase que ha empezado', () => { const l = [{ de: 1, a: 2 }, { de: 3, a: 9 }, { de: 5, a: 6 }]; assert.deepEqual([0, 1, 2.5, 4, 7].map(t => ultima(l, t)), [-1, 0, 0, 1, 2]); });
 test('horas', () => { assert.equal(hora(65), '1:05'); assert.equal(hora(3725.9), '1:02:05'); assert.equal(hora(NaN), '0:00'); });
+
+// ---- la tele ----
+test('los mensajes de la tele van y vuelven, aunque lleguen a trozos', () => {
+  const m = { ns: 'urn:x', de: 'sender-0', para: 'receiver-0', texto: 'ñ'.repeat(9000) }, b = Buffer.concat([empaquetar(m), empaquetar({ ...m, texto: '{}' })]), d = new Desempaqueta(), salen = [];
+  for (let i = 0; i < b.length; i += 777) salen.push(...d.meter(b.subarray(i, i + 777)));
+  assert.deepEqual(salen, [m, { ...m, texto: '{}' }]);
+});
+test('los subtítulos para la tele: cuadrados, desde donde empieza y sin romper nada', () => {
+  const v = aVtt([{ de: 1, a: 2, texto: 'antes' }, { de: 9, a: 12, texto: 'a <b> & c' }], [{ de: 3700, a: 3701.5, texto: 'arriba' }], 1, 1, 11);
+  assert.equal(v, 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\na &lt;b&gt; &amp; c\n\n01:01:30.000 --> 01:01:31.500 line:0\narriba\n');
+});
+test('qué se traga una tele tal cual', () => {
+  const x = (caja, v, a) => leerFfmpeg(`Input #0, ${caja}, from 'x':\n  Duration: 00:01:00.00\n${v ? `  Stream #0:0: Video: ${v}\n` : ''}  Stream #0:1: Audio: ${a}\n`).tele, mp4 = 'mov,mp4,m4a,3gp,3g2,mj2', mkv = 'matroska,webm';
+  assert.equal(x(mp4, 'h264 (High), yuv420p(progressive), 1920x1080', 'aac (LC), 48000 Hz, stereo, fltp'), 'video/mp4');
+  assert.equal(x(mp4, 'h264 (High), yuv420p(progressive), 1920x1080', 'aac (LC), 48000 Hz, 5.1, fltp'), '');
+  assert.equal(x(mkv, 'h264 (High), yuv420p(progressive), 1920x1080', 'aac (LC), 48000 Hz, stereo, fltp'), '');
+  assert.equal(x(mp4, 'hevc (Main 10), yuv420p10le(tv), 3840x2160', 'aac (LC), 48000 Hz, stereo, fltp'), '');
+  assert.equal(x('mp3', '', 'mp3, 44100 Hz, stereo, fltp'), 'audio/mpeg');
+  assert.equal(x('asf', '', 'wmav2, 44100 Hz, stereo, fltp'), '');
+});
 
 // ---- lo que se saca de escuchar ----
 const azar = n => () => (n = Math.imul(n ^ n >>> 15, 2246822519) + 0x9e3779b9 | 0, (n >>> 0) / 2 ** 32);

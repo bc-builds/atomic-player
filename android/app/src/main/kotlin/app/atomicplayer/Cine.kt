@@ -1,7 +1,9 @@
 package app.atomicplayer
 
+import android.app.Activity
 import android.content.Context
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -69,13 +71,13 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
     /** Para los cascos, el reloj y los botones de la ventana pequeña */
     private val sesion = MediaSession(ctx, "Atomic Player").apply {
         setCallback(object : MediaSession.Callback() {
-            override fun onPlay() = p.play()
-            override fun onPause() = p.pause()
-            override fun onSeekTo(ms: Long) = p.seekTo(ms)
+            override fun onPlay() { if (enTele) mando("play") else p.play() }
+            override fun onPause() { if (enTele) mando("pausa") else p.pause() }
+            override fun onSeekTo(ms: Long) { if (enTele) mando("ir", ms / 1000.0) else p.seekTo(ms) }
             override fun onSkipToNext() = cuenta("siguiente", 0)
             override fun onSkipToPrevious() = cuenta("anterior", 0)
-            override fun onFastForward() = p.seekTo(p.currentPosition + 10_000)
-            override fun onRewind() = p.seekTo(maxOf(0, p.currentPosition - 10_000))
+            override fun onFastForward() { if (!enTele) p.seekTo(p.currentPosition + 10_000) }
+            override fun onRewind() { if (!enTele) p.seekTo(maxOf(0, p.currentPosition - 10_000)) }
         })
     }
     private val reloj = Handler(Looper.getMainLooper())
@@ -125,6 +127,7 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
             "velocidad" -> p.setPlaybackSpeed(d.getDouble("x").toFloat())
             "audio" -> elegir(C.TRACK_TYPE_AUDIO, d.getInt("n"))
             "dentro" -> elegir(C.TRACK_TYPE_TEXT, d.getInt("n"))
+            "tele" -> laTele(d)
             "cerrar" -> {
                 abierto = false
                 reloj.removeCallbacksAndMessages(null)
@@ -137,6 +140,27 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
             }
         }
         cambia()
+    }
+    // ---- mientras se ve en la tele: aquí queda el aviso con sus mandos, y los botones de volumen son los de ella ----
+    private var enTele = false
+    private fun mando(que: String, x: Double = 0.0) = cuenta("mando", JSONObject().put("que", que).put("x", x))
+    private val suVolumen = object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 20, 10) { override fun onAdjustVolume(d: Int) { if (d != 0) mando("volumen", d.toDouble()) } }
+    private fun laTele(d: JSONObject) {
+        val si = d.has("nombre")
+        if (si != enTele) {
+            enTele = si
+            if (si) sesion.setPlaybackToRemote(suVolumen) else sesion.setPlaybackToLocal(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+            (ctx as? Activity)?.mediaController = if (si) sesion.controller else null
+        }
+        val que = d.optString("titulo")
+        if (abierto) return   // ya manda otra vez el reproductor de aquí
+        reloj.removeCallbacks(callar)
+        if (que.isEmpty()) { sesion.isActive = false; reloj.postDelayed(callar, 5000); return }
+        sesion.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, que).putString(MediaMetadata.METADATA_KEY_ARTIST, d.getString("nombre")).putLong(MediaMetadata.METADATA_KEY_DURATION, (d.getDouble("dur") * 1000).toLong()).build())
+        sesion.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            .setState(if (d.getBoolean("parado")) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING, (d.getDouble("t") * 1000).toLong(), 1f).build())
+        sesion.isActive = true
+        Sonando.poner(ctx, sesion.sessionToken, que, "En " + d.getString("nombre"))
     }
     fun pausa() = p.pause()
     fun soltar() { reloj.removeCallbacksAndMessages(null); callar.run(); if (despierto.isHeld) despierto.release(); sesion.release(); p.release() }

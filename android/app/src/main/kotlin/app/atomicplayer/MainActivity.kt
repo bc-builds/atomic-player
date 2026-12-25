@@ -13,6 +13,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.util.Log
 import android.util.Rational
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var videos: Videos
     private lateinit var cine: Cine
+    private lateinit var tele: Tele
+    @Volatile private var vtt = ""
     private val hilos = Executors.newCachedThreadPool()
     private val llegados = ArrayList<Uri>()   // «Abrir con» y «Compartir», a la espera de que la interfaz los pida
     private val esperan = HashMap<Int, Int>()   // qué petición espera a cada pantalla de Android
@@ -48,6 +51,7 @@ class MainActivity : Activity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         videos = Videos(applicationContext)
         cine = Cine(this, { que, d -> aLaInterfaz("window.delCine && delCine('$que', ${if (d is String) JSONObject.quote(d) else d})") }, ::acomodar)
+        tele = Tele(applicationContext) { aLaInterfaz("window.delaTele && delaTele(${it ?: "null"})") }
         if (estado == null) recoger(intent)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)   // para test/android.mjs
         web = WebView(this).apply {
@@ -134,6 +138,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() = web.evaluateJavascript("!!window.atras && atras()") { if (it != "true") moveTaskToBack(true) }
 
     override fun onDestroy() {
+        tele.soltar()
         hilos.shutdown()
         cine.soltar()
         videos.soltar()
@@ -207,6 +212,11 @@ class MainActivity : Activity() {
                 "elegir" -> return runOnUiThread { pantalla(ELEGIR, n, "*/*", true) }
                 "cargarSub" -> return runOnUiThread { pantalla(SUB, n, "*/*", false) }
                 "pedirPermiso" -> return runOnUiThread { permiso(n) }
+                // en el orden en que se piden: el resto va cada uno por su hilo
+                "teleMandar" -> tele.mandar(d.getString("ns"), d.getString("para"), d.getString("texto"))
+                "teleAlCerrar" -> tele.alCerrar(d.getString("ns"), d.getString("para"), d.getString("texto"))
+                "teleSubs" -> vtt = d.getString("vtt")
+                "teleSoltar" -> tele.soltar()
             }
             responder(n) {
                 when (que) {
@@ -218,6 +228,10 @@ class MainActivity : Activity() {
                     "pasar" -> pasar(d.getString("app"), d.optString("id").takeIf { !d.isNull("id") }, d.optString("texto"))
                     "novedad" -> Novedad.buscar()
                     "actualizar" -> { salir(d.getString("url")); null }
+                    "teles" -> tele.buscar()
+                    "teleConectar" -> { tele.conectar(d.getString("id")); null }
+                    "telePreparar" -> preparar(d.getString("id"), d.getDouble("t"), d.getInt("audio"), d.getInt("como"))
+                    "teleMandar", "teleAlCerrar", "teleSubs", "teleSoltar" -> null
                     else -> throw Aviso("No permitido")
                 }
             }
@@ -233,6 +247,29 @@ class MainActivity : Activity() {
                 else -> try { this@MainActivity.cine.orden(orden, JSONObject(datos), videos::uri) } catch (e: Aviso) { Log.w("AtomicPlayer", e) }
             }
         }
+    }
+
+    /** Lo que va a coger la tele: tal cual si se lo traga o, si no, cambiándole la caja por el camino */
+    private fun preparar(id: String, t: Double, audio: Int, como: Int): JSONObject {
+        val uri = videos.uri(id)
+        val envasa = Envasa(applicationContext, uri)
+        val d = envasa.mirar((t * 1e6).toLong())
+        val tal = Envasa.tal(contentResolver.getType(uri).orEmpty(), d)
+        val directo = tal.isNotEmpty() && audio == 0 && como == 0
+        val tipo = if (directo) tal else if (d.video != null) "video/mp4" else "audio/mp4"
+        val base = tele.base
+        tele.sirve = { que, p ->
+            when (que) {
+                "tal" -> p.archivo(tipo) { ParcelFileDescriptor.AutoCloseInputStream(contentResolver.openFileDescriptor(uri, "r")) }
+                "flujo" -> p.seguido(tipo)?.let { envasa.meter(d.clave, audio, d.video != null, it) }
+                "subs" -> p.entero("text/vtt; charset=utf-8", vtt.toByteArray())
+                "foto" -> p.entero("image/jpeg", videos.foto(id))
+                else -> p.nada()
+            }
+        }
+        val r = System.nanoTime().toString(36)   // cada vez otra dirección: que la tele no tire de lo que recuerda
+        return JSONObject().put("directo", directo).put("de", if (directo) 0.0 else d.clave / 1e6).put("tipo", tipo).put("dur", videos.dura(uri)).put("pistas", Envasa.pistas(d))
+            .put("url", base + (if (directo) "tal/" else "flujo/") + r).put("subs", base + "subs/" + r).put("foto", base + "foto/" + r)
     }
 
     /** Le pasa a otra app Atomic el vídeo o el texto. Devuelve lo que hay que contar */

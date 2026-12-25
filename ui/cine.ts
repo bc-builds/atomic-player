@@ -30,6 +30,13 @@ export interface Oyente {
   siguiente?(): void;
   anterior?(): void;
   dice?(texto: string): void;
+  /** Los botones del aviso mientras se ve en la tele */
+  mando?(que: 'play' | 'pausa' | 'ir' | 'volumen', cuanto: number): void;
+}
+/** Lo que cuenta Android de las pistas, como lo quiere la interfaz */
+export function lasPistas({ audios, subs }: { audios: Pista[]; subs: Pista[] }): { audios: Pista[]; subs: Sub[] } {
+  const suyo = (p: Pista) => ({ ...p, idioma: idioma(p.idioma) });
+  return { audios: audios.map(suyo), subs: subs.map(suyo).map(p => ({ id: 'dentro:' + p.n, idioma: p.idioma, nombre: p.titulo || (p.idioma ? nombreIdioma(p.idioma) : `Pista ${p.n + 1}`) })) };
 }
 const dormir = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -220,10 +227,8 @@ export class CineMovil implements Cine {
       if (que === 'estado') { this.s = d; this.cuando = performance.now(); o.cambia(); }
       else if (que === 'fin') o.fin();
       else if (que === 'error') o.error(d);
-      else if (que === 'pistas') {
-        const { audios, subs } = d as { audios: Pista[]; subs: Pista[] }, suyo = (p: Pista) => ({ ...p, idioma: idioma(p.idioma) });
-        o.pistas!({ audios: audios.map(suyo), subs: subs.map(suyo).map(p => ({ id: 'dentro:' + p.n, idioma: p.idioma, nombre: p.titulo || (p.idioma ? nombreIdioma(p.idioma) : `Pista ${p.n + 1}`) })) });
-      }
+      else if (que === 'pistas') o.pistas!(lasPistas(d));
+      else if (que === 'mando') o.mando!((d as { que: 'play' }).que, (d as { x: number }).x);
       else if (que === 'letra') o.letra!(d);
       else if (que === 'siguiente') o.siguiente!();
       else if (que === 'anterior') o.anterior!();

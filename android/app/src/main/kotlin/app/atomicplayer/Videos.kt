@@ -120,6 +120,7 @@ class Videos(private val ctx: Context) {
         // las pistas las cuenta el reproductor al abrirlo
         return JSONObject().put("dur", 0).put("audios", JSONArray()).put("subs", subs).put("directo", true)
     }
+    fun dura(u: Uri): Double = MediaMetadataRetriever().run { try { setDataSource(ctx, u); (extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) / 1000.0 } catch (e: RuntimeException) { 0.0 } finally { release() } }
     fun cargarSub(id: String, uri: Uri): JSONObject {
         val v = registrar(uri)
         val nombre = v.getString("nombre").replace(Regex("[/\\\\]"), "_")

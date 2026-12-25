@@ -15,6 +15,7 @@ La misma interfaz sirve para el **ordenador** (Electron) y para **Android** (APK
 - **Se apaga solo** en un rato o al acabar el episodio.
 - **Frases:** todos los subtítulos a un lado. Busca una y salta a ella, repítela o para tras cada una.
 - **Voces claras y modo noche:** sube los diálogos, o baja lo fuerte para no despertar a nadie.
+- **En la tele:** Chromecast o cualquier tele con Google Cast de tu wifi. El aparato hace de mando y, si la tele no entiende el vídeo, se le convierte por el camino.
 - **Mini:** una ventana pequeña encima de todo, en el ordenador y en el móvil.
 
 ## Con las demás apps
@@ -38,6 +39,9 @@ En el móvil: un toque enseña los mandos, dos a un lado saltan 10 segundos y do
 
 ## Límites
 
+- La tele tiene que estar en la misma wifi, y el ordenador o el móvil encendido: el vídeo sale de ahí. En Windows, el cortafuegos pregunta la primera vez.
+- En la tele, al saltar en un vídeo que se va convirtiendo se empieza unos segundos antes. Las voces claras, el modo noche y el mismo volumen no llegan allí.
+- Desde Android a la tele, la imagen va como esté: si es HEVC y la tele no lo entiende, mejor desde el ordenador.
 - La intro sola necesita dos episodios de la serie, y que empiece dentro de los diez primeros minutos.
 - Cuadrar subtítulos llega hasta un minuto de más o de menos. Si no lo ve claro, no los toca.
 - Los subtítulos que son dibujos (los de DVD y Blu-ray) no se ven.
@@ -56,7 +60,7 @@ Necesitas Node.js 22 o más nuevo. En Mac y Linux, también ffmpeg.
 
 ## Android
 
-Android 10 o más nuevo. Solo usa internet para mirar si hay versión nueva.
+Android 10 o más nuevo. Solo usa la red para mirar si hay versión nueva y para mandar a la tele.
 
     npm install && npm run build
     cd android && ./gradlew assembleRelease
@@ -76,6 +80,7 @@ La de Android avisa y abre la descarga. Las dos solo si el repositorio es públi
 
 - `ui/`: la interfaz. `ui/cine.ts` es quien pone la imagen (un `<video>` en el ordenador, ExoPlayer en Android) y `ui/puente.ts` lo que se le pide al aparato.
 - `logica/`: nombres, subtítulos y qué hay que convertir. `src/`: el ordenador. `src/actualizar.ts`: las versiones nuevas.
+- La tele: `logica/tele.ts` es el protocolo de Chromecast, `ui/tele.ts` la hace de reproductor, y `src/tele.ts` o `Tele.kt` ponen la conexión y le sirven el vídeo. `Envasa.kt` hace en Android lo que ffmpeg en el ordenador.
 - `ui/novedades.ts`: lo que se cuenta una vez tras actualizar.
 - `npm test` hace unos vídeos con ffmpeg, abre la app y la usa entera.
 

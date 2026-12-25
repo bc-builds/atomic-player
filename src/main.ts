@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, type Rectangle } from 'electron';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
@@ -12,7 +13,8 @@ import { Actualizador, LISTA } from './actualizar';
 import { apps, pasar } from './apps';
 import { Aviso } from './aviso';
 import { buscar, enLog, fichar, idDe, origenDe, subsDe } from './biblioteca';
-import { contar, correr, flujo, fotograma, oido, pararFlujo, pararTodo } from './ffmpeg';
+import { clave, contar, correr, flujo, flujoTele, fotograma, oido, pararFlujo, pararFlujoTele, pararTodo } from './ffmpeg';
+import { buscarTeles, Tele } from './tele';
 
 const UI = join(__dirname, 'ui');
 let ventana: BrowserWindow | null = null;
@@ -159,6 +161,23 @@ const acciones: Record<string, (...d: any[]) => unknown> = {
   },
   enLog,
   parar: () => pararFlujo(),
+  teles: () => buscarTeles(),
+  teleConectar: (id: string) => tele.conectar(id),
+  teleMandar: (ns: string, para: string, texto: string) => tele.mandar(ns, para, texto),
+  teleAlCerrar: (ns: string, para: string, texto: string) => tele.alCerrar(ns, para, texto),
+  /** «como»: 0 tal cual si la tele puede, 1 cambiándole la caja y el sonido, 2 entero */
+  async telePreparar(id: string, t: number, audio: number, como: number) {
+    const x = await mirar(id), r = randomBytes(4).toString('hex');   // cada vez otra dirección: que la tele no tire de lo que recuerda
+    await foto(id).catch(() => 0);
+    t = Math.max(0, t);
+    const directo = !!x.tele && !audio && !como, k = !directo && x.copia && como < 2 ? await clave(ruta(id), t) : -1;
+    // copiando la imagen solo se puede empezar en algunos sitios. Si el de antes queda lejos, mejor rehacerla y empezar justo ahí
+    const copia = k >= 0 && t - k < 12, de = directo ? 0 : copia ? k : t;
+    enTele = { id, vtt: '' };
+    return { directo, de, tipo: directo ? x.tele : x.video ? 'video/mp4' : 'audio/mp4', url: tele.url(directo ? `tal/${r}` : `flujo/${r}?t=${de}&a=${Math.trunc(audio)}&c=${copia ? 1 : 0}`), subs: tele.url('subs/' + r), foto: tele.url('foto/' + r) };
+  },
+  teleSubs: (vtt: string) => { enTele.vtt = String(vtt); },
+  teleSoltar: () => { pararFlujoTele(); tele.soltar(); },
   modo: (m: Modo) => ponerModo(m),
 };
 ipcMain.handle('pedir', async (ev, que: string, ...datos: unknown[]) => {
@@ -185,6 +204,28 @@ ipcMain.on('memoria', (ev, k: string, texto?: string) => {
 
 // ---- la ventana: normal, pantalla completa o mini, encima de todo en una esquina ----
 type Modo = 'normal' | 'completa' | 'mini';
+// ---- la tele: solo puede coger el vídeo que se le ha mandado ----
+let enTele = { id: '', vtt: '' };
+const tele = new Tele(m => ventana?.webContents.send('tele', m), async (que, u, pet, r) => {
+  const { id, vtt } = enTele, cual = que.split('/')[0];
+  if (cual === 'subs') { r.setHeader('Content-Type', 'text/vtt; charset=utf-8'); r.end(vtt); return; }
+  const f = cual === 'foto' ? enDatos('fotos', await firma(id) + '.jpg') : ruta(id);
+  let s: Readable;
+  if (cual === 'flujo') {
+    const x = await mirar(id);
+    r.writeHead(200, { 'Content-Type': x.video ? 'video/mp4' : 'audio/mp4', 'Cache-Control': 'no-store' });
+    if (pet.method === 'HEAD') { r.end(); return; }
+    s = flujoTele(f, Number(u.searchParams.get('t')) || 0, Number(u.searchParams.get('a')) || 0, u.searchParams.get('c') === '1', x.video);
+  } else {
+    const c = rango(f, pet.headers.range ?? null);
+    r.writeHead(c.status, { ...c.headers, 'Content-Type': cual === 'foto' ? 'image/jpeg' : (await mirar(id)).tele });
+    if (pet.method === 'HEAD' || c.status === 416) { r.end(); return; }
+    s = createReadStream(f, { start: c.de, end: c.a });
+  }
+  r.on('close', () => s.destroy());
+  s.on('error', () => r.destroy());
+  s.pipe(r);
+});
 let antes: Rectangle | null = null;
 const MINIMO: [number, number] = [420, 560];
 function ponerModo(m: Modo) {
@@ -207,13 +248,17 @@ function ponerModo(m: Modo) {
 
 const TIPOS: Record<string, string> = { webm: 'video/webm', mkv: 'video/webm', mka: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', m4b: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg' };
 /** Un trozo del archivo: así el vídeo se puede mover sin leerlo entero */
-function trozo(f: string, pide: string | null): Response {
+function rango(f: string, pide: string | null): { status: number; de: number; a: number; headers: Record<string, string> } {
   const tam = statSync(f).size, m = /^bytes=(\d*)-(\d*)$/.exec(pide ?? '');
   let de = 0, a = tam - 1;
   if (m && (m[1] || m[2])) { if (m[1]) { de = Number(m[1]); if (m[2]) a = Math.min(a, Number(m[2])); } else de = Math.max(0, tam - Number(m[2])); }
-  if (de > a) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${tam}` } });
-  return new Response(Readable.toWeb(createReadStream(f, { start: de, end: a })) as ReadableStream, { status: m ? 206 : 200,
-    headers: { 'Content-Type': TIPOS[extension(f)] ?? 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(a - de + 1), ...(m && { 'Content-Range': `bytes ${de}-${a}/${tam}` }) } });
+  if (de > a) return { status: 416, de, a, headers: { 'Content-Range': `bytes */${tam}` } };
+  return { status: m ? 206 : 200, de, a,
+    headers: { 'Content-Type': TIPOS[extension(f)] ?? 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(a - de + 1), ...(m && { 'Content-Range': `bytes ${de}-${a}/${tam}` }) } };
+}
+function trozo(f: string, pide: string | null): Response {
+  const { status, headers, de, a } = rango(f, pide);
+  return new Response(status === 416 ? null : Readable.toWeb(createReadStream(f, { start: de, end: a })) as ReadableStream, { status, headers });
 }
 
 void app.whenReady().then(() => {
@@ -252,4 +297,4 @@ void app.whenReady().then(() => {
   for (const q of ['query-session-end', 'session-end'] as const) ventana.on(q as 'session-end', () => { apagando = true; });
   if (app.isPackaged && process.platform === 'win32') actualizador.empezar();
 });
-app.on('quit', () => { pararTodo(); actualizador.parar(); actualizador.instalarSola(apagando); });
+app.on('quit', () => { tele.soltar(); pararTodo(); actualizador.parar(); actualizador.instalarSola(apagando); });
