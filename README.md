@@ -11,6 +11,7 @@ La misma interfaz sirve para el **ordenador** (Electron) y para **Android** (APK
 - **Música y audios:** mp3, m4a, flac, wav, ogg, wma… Al acabar uno pone el siguiente de su carpeta y, en el móvil, sigue con la pantalla apagada.
 - **Series juntas,** la imagen de cada momento al pasar por la barra, y la intro se encuentra sola comparando el sonido de dos episodios. También puedes marcarla tú.
 - **Subtítulos** de dentro o de fuera (srt, vtt, ass), dos a la vez si quieres, y se pueden adelantar o retrasar. Los sueltos que no cuadran se cuadran solos escuchando cuándo hablan.
+- **Videoclips:** a elegir entre el vídeo y la carátula, sin cortar la canción. Van con la música y, en el móvil, con la carátula siguen con la pantalla apagada. Se reconocen por el nombre («Official Video», «Videoclip»…) o por estar en la carpeta de música; si no, se marcan en «Más».
 - **Listas de música,** al azar, repetir y todas las canciones al mismo volumen.
 - **Se apaga solo** en un rato o al acabar el episodio.
 - **Frases:** todos los subtítulos a un lado. Busca una y salta a ella, repítela o para tras cada una.

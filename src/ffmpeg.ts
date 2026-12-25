@@ -28,14 +28,20 @@ export function correr(args: string[], tope = 60_000): Promise<{ codigo: number 
 export const contar = async (ruta: string) => (await correr(['-i', ruta])).dicho;
 
 /** La imagen más cercana a ese segundo, en pequeño. Sin buscarla exacta: así sale al momento */
-export function fotograma(ruta: string, t: number): Promise<Buffer> {
+export const fotograma = (ruta: string, t: number) => sacar(['-v', 'error', '-ss', String(t), '-noaccurate_seek', '-i', ruta, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '6', '-f', 'mjpeg', 'pipe:1']);
+function sacar(args: string[]): Promise<Buffer> {
   return new Promise((ok, mal) => {
-    const p = lanzar(['-v', 'error', '-ss', String(t), '-noaccurate_seek', '-i', ruta, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '6', '-f', 'mjpeg', 'pipe:1']), trozos: Buffer[] = [], reloj = setTimeout(() => p.kill('SIGKILL'), 8000);
+    const p = lanzar(args), trozos: Buffer[] = [], reloj = setTimeout(() => p.kill('SIGKILL'), 8000);
     p.stdout!.on('data', d => trozos.push(d));
     p.stderr!.resume();
     p.on('error', mal);
     p.on('close', () => { clearTimeout(reloj); if (trozos.length) ok(Buffer.concat(trozos)); else mal(Error('sin imagen')); });
   });
+}
+
+/** La carátula en grande. Vacía si no trae */
+export function portada(ruta: string, cual: number, t: number): Promise<Buffer> {
+  return sacar(['-v', 'error', ...(t ? ['-ss', String(t)] : []), '-i', ruta, '-map', `0:v:${cual}`, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', '-f', 'mjpeg', 'pipe:1']);
 }
 
 /** Un trozo del sonido en crudo, un canal a 8000 por segundo: para compararlo, no para oírlo. Lo entiende logica/oido.ts */

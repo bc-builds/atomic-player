@@ -35,6 +35,7 @@ const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 
 for (const n of [1, 2]) sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), ...pista(880), '-i', join(M, 'es.srt'), '-i', join(M, 'fr.srt'), '-filter_complex', '[0][1][2]concat=n=3[v]',
   '-map', '[v]', '-map', '3', '-map', '4', '-map', '5', '-map', '6', ...h264, '-c:a', 'ac3', '-c:s', 'srt', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn', '-metadata:s:s:0', 'language=spa', '-metadata:s:s:1', 'language=fra', join(M, `La.Serie.S01E0${n}.mkv`));
 sh('ffmpeg', '-v', 'error', ...tramo('blue'), ...pista(440), '-shortest', ...h264, '-c:a', 'aac', join(M, 'bajado.mp4'));
+sh('ffmpeg', '-v', 'error', ...tramo('red'), ...tramo('lime'), ...tramo('blue'), ...pista(440), '-filter_complex', '[0][1][2]concat=n=3[v]', '-map', '[v]', '-map', '3', ...h264, '-c:a', 'aac', join(M, 'Grupo - Tema (Official Video).mp4'));
 for (const [n, hz] of [['1 - Uno', 440], ['2 - Dos', 880]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', `sine=${hz}:d=30`, '-af', `volume=${hz === 440 ? 6 : .5}`, '-c:a', 'mp3', join(M, n + '.mp3'));
 // dos episodios con otra sintonía, cada uno en su sitio
 for (const [n, antes] of [[1, 6], [2, 17]]) sh('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=12:d=70', ...episodio(n, antes, 70), '-map', '0:v', '-map', '[a]', '-t', '70', ...h264, '-c:a', 'aac', join(M, `Otra.S01E0${n}.mkv`));
@@ -49,7 +50,7 @@ const github = createServer((q, s) => s.end(q.url.startsWith(`/repos/${process.e
 // ---- recién instalada y sin permiso ----
 adb('shell', `pm clear ${APP}`);
 adb('shell', 'settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed');   // que no salga nada del propio emulador por medio
-for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['Otra.S01E01.mkv', 'Movies/Pelis'], ['Otra.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
+for (const [f, d] of [['La.Serie.S01E01.mkv', 'Movies/Pelis'], ['La.Serie.S01E02.mkv', 'Movies/Pelis'], ['Otra.S01E01.mkv', 'Movies/Pelis'], ['Otra.S01E02.mkv', 'Movies/Pelis'], ['bajado.mp4', 'Download/Atomic Download'], ['rota.mp4', 'Movies/Pelis'], ['Grupo - Tema (Official Video).mp4', 'Movies/Clips'], ['1 - Uno.mp3', 'Music/Disco'], ['2 - Dos.mp3', 'Music/Disco']]) { adb('shell', `mkdir -p "/sdcard/${d}"`); adb('push', join(M, f), `/sdcard/${d}/${f}`); }
 try { adb('shell', 'pm disable-user --user 0 com.google.android.apps.nexuslauncher'); } catch { /* otro emulador, otro lanzador */ }   // se cuelga y su cartel lo tapa todo
 adb('shell', 'content call --uri content://media --method scan_volume --arg external_primary');
 let p, vista;
@@ -78,7 +79,7 @@ if (Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33) adb('shell', `pm
 await pulsa('#permiso button');
 await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 6);
 const origenes = await texto('#origenes');
-assert.match(origenes, /Todo 8/); assert.match(origenes, /Audios 2/); assert.match(origenes, /Download 1/);
+assert.match(origenes, /Todo 9/); assert.match(origenes, /Canciones 3/); assert.match(origenes, /Download 1/);
 await hay('#biblioteca .casilla.confoto');
 await p.evaluate(() => document.querySelector('#biblioteca').scrollIntoView()); foto('biblioteca');
 bien('la biblioteca, con fotos y lo de Atomic Download aparte');
@@ -288,12 +289,30 @@ adb('shell', 'input keyevent MEDIA_PREVIOUS'); await dice('#cabeza h2', '2 - Dos
 bien('una lista suena en su orden, y los cascos van a la anterior');
 await pulsa('#volver');
 
+// ---- un videoclip ----
+await p.evaluate(() => [...document.querySelectorAll('#lista button')].find(b => b.textContent === '← Todo').click());
+await casilla('Grupo - Tema'); await dice('#cabeza h2', 'Grupo - Tema'); await hasta(1);
+await va(1, [1, 0, 0], 'el videoclip se ve');
+await pulsa('#clip');
+await espera(() => { const i = document.querySelector('#portada img'); return !document.querySelector('#portada').hidden && !i.hidden && i.naturalWidth > 0; });
+const alPoner = await hora(); await hasta(alPoner + 2);
+foto('caratula');
+adb('shell', 'input keyevent SLEEP'); await p.waitForTimeout(5000);
+assert.match(adb('shell', 'dumpsys power'), /mWakefulness=(Asleep|Dozing)/);
+const sigueEn = await hora(); assert.ok(sigueEn > alPoner + 5, `de ${alPoner} a ${sigueEn}`);
+assert.match(adb('shell', `dumpsys activity services ${APP}`), /isForeground=true/);
+adb('shell', 'input keyevent WAKEUP'); adb('shell', 'wm dismiss-keyguard');
+await pulsa('#clip');
+await espera(() => document.querySelector('#portada').hidden);
+await mover(25); await va(25, [0, 1, 0], 'con carátula sigue con la pantalla apagada, y luego vuelve la imagen');
+const otraVez = await hora(); await hasta(otraVez + 1);
+await pulsa('#volver');
+
 // ---- la tele ----
 const tv = await chromecast({ puerto: 8009, cambia: u => { const x = new URL(u); adb('forward', `tcp:${x.port}`, `tcp:${x.port}`); x.hostname = '127.0.0.1'; return x.href; } });
 process.on('uncaughtExceptionMonitor', () => console.log('tele:', JSON.stringify({ ordenes: tv.ordenes, errores: tv.errores, cargas: tv.cargas.map(l => l.media.contentId.split('/').slice(-2).join('/') + ' ' + l.media.contentType) })));
 const enTv = async (f, que) => { let v; for (let i = 0; i < 160; i++) { v = await tv.mira(); if (f(v)) return v; await p.waitForTimeout(250); } assert.fail(`${que}: ${JSON.stringify(v)}`); };
 const pinta = async ([r, g, b], que) => { let c; for (let i = 0; i < 40; i++) { c = await tv.color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return; await p.waitForTimeout(250); } assert.fail(`${que}: ${c}`); };
-await p.evaluate(() => [...document.querySelectorAll('#lista button')].find(b => b.textContent === '← Todo').click());
 await casilla('La Serie'); await casilla('T1 E2'); await hasta(.5); await mover(25); await hasta(25.3);
 await pulsa('#tele');
 await espera(() => [...document.querySelectorAll('#menu button')].some(b => b.textContent === 'De mentira'));

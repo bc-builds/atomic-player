@@ -1,10 +1,10 @@
 import { esAudio } from './nombres';
 import type { Video } from './tipos';
 
-/** Las canciones de la misma carpeta, en orden */
-export function disco(v: Video, todos: Video[]): Video[] {
+/** Las canciones de la misma carpeta, en orden. «es» dice qué es una canción: los videoclips también valen */
+export function disco(v: Video, todos: Video[], es: (x: Video) => boolean = esAudio): Video[] {
   const yo = todos.find(x => x.id === v.id) ?? v;
-  const l = todos.filter(x => esAudio(x) && x.carpeta === yo.carpeta && x.origen === yo.origen).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+  const l = todos.filter(x => es(x) && x.carpeta === yo.carpeta && x.origen === yo.origen).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
   return l.length ? l : [v];
 }
 /** Al azar, con la que suena la primera */

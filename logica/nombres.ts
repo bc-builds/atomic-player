@@ -6,6 +6,11 @@ export const extension = (n: string) => /\.([a-z0-9]{2,4})$/i.exec(n)?.[1].toLow
 export const VIDEOS = ['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'wmv', 'flv', 'mpg', 'mpeg', 'm2ts', 'mts', 'ts', 'ogv', '3gp'];
 export const AUDIOS = ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'oga', 'opus', 'aac', 'wma', 'aiff', 'aif', 'm4b', 'mka', 'amr'];
 export const esAudio = (v: { nombre: string }) => AUDIOS.includes(extension(v.nombre));
+/** Lo que se le pone al nombre de un videoclip: «(Official Video)», «[Lyric Video]», «(Videoclip oficial)»… */
+const CLIP = String.raw`(?:official (?:hd |4k )?(?:music )?(?:video|audio|visuali[sz]er|lyric)|(?:music|lyrics?) video|video ?clip|v[ií]deo ?(?:clip )?oficial|v[ií]deo (?:musical|con letra)|clip officiel|visuali[sz]er)`;
+const ES_CLIP = new RegExp(String.raw`\b${CLIP}|[(\[]m/?v[)\]]`, 'i'), SU_NOTA = new RegExp(String.raw`\s*(?:\([^()]*${CLIP}[^()]*\)|\[[^\[\]]*${CLIP}[^\[\]]*\]|[(\[]m/?v[)\]])`, 'gi');
+/** Un vídeo que es una canción, por su nombre o por estar con la música. Si no acierta se le dice a mano: esMusica, en ui/memoria.ts */
+export const esClip = (v: Video) => !esAudio(v) && !v.titulo && leerNombre(v.nombre).episodio === undefined && (v.origen === 'musica' || /^(m[uú]sica|music|videoclips?|music videos?)$/i.test(v.carpeta) || ES_CLIP.test(v.nombre.replace(/[._]+/g, ' ')));
 export const SUBS = ['srt', 'vtt', 'ass', 'ssa'];
 export const normal = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -33,7 +38,7 @@ export function leerNombre(nombre: string): Titulo {
   return r;
 }
 export const capitulo = (t: Titulo) => t.episodio === undefined ? '' : `T${t.temporada} E${t.episodio}`;
-export const nombreDe = (v: Video) => { if (v.titulo) return v.titulo; if (esAudio(v)) return sinExtension(v.nombre); const t = leerNombre(v.nombre); return [t.titulo, capitulo(t)].filter(Boolean).join(' / '); };
+export const nombreDe = (v: Video) => { if (v.titulo) return v.titulo; if (esAudio(v)) return sinExtension(v.nombre); const t = leerNombre(esClip(v) ? v.nombre.replace(SU_NOTA, '') : v.nombre); return [t.titulo, capitulo(t)].filter(Boolean).join(' / '); };
 
 /** El episodio que va después, si está. La música va por su cola: logica/cola.ts */
 export function siguiente(v: Video, todos: Video[]): Video | null {

@@ -156,6 +156,7 @@ class MainActivity : Activity() {
             val ruta = r.url.path.orEmpty()
             return try {
                 if (ruta.startsWith("/foto/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.foto(ruta.substringAfterLast('/'))))
+                if (ruta.startsWith("/portada/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.foto(ruta.substringAfterLast('/'), 1024)))
                 if (ruta.startsWith("/fotograma/")) return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(videos.fotograma(ruta.substringAfterLast('/'), r.url.getQueryParameter("t")?.toDoubleOrNull() ?: 0.0)))
                 if (ruta.startsWith("/oido/")) {
                     val u = r.url

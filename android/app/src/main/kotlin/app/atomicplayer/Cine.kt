@@ -84,7 +84,7 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
     private var audio = 0   // el que toca al abrir
     var abierto = false; private set
     val suena get() = p.isPlaying
-    /** Un audio: sigue sonando con la app fuera o la pantalla apagada */
+    /** Un audio, o un videoclip sin la imagen: sigue sonando con la app fuera o la pantalla apagada */
     var sonido = false; private set
     private var titulo = ""
     // entre una canción y la siguiente no suena nada: que el móvil no se duerma justo ahí
@@ -105,7 +105,8 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
                 audio = d.optInt("audio")
                 forma = 0f
                 tamano = VideoSize.UNKNOWN
-                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, sonido).build()
+                superficie.visibility = if (sonido) View.INVISIBLE else View.VISIBLE
                 p.setMediaItem(MediaItem.fromUri(uri(d.getString("id"))), (d.optDouble("desde", 0.0) * 1000).toLong())
                 p.prepare()
                 p.play()
@@ -115,6 +116,14 @@ class Cine(private val ctx: Context, private val cuenta: (String, Any) -> Unit, 
                 reloj.removeCallbacksAndMessages(null)
                 latir()
                 if (sonido) Sonando.poner(ctx, sesion.sessionToken, titulo) else callar.run()
+            }
+            // un videoclip: sin la imagen es una canción más, y ni se molesta en descifrarla
+            "caratula" -> if (abierto) {
+                sonido = d.getBoolean("si")
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, sonido).build()
+                superficie.visibility = if (sonido) View.INVISIBLE else View.VISIBLE
+                if (sonido) Sonando.poner(ctx, sesion.sessionToken, titulo) else callar.run()
+                contar()
             }
             "play" -> { if (p.playbackState == Player.STATE_ENDED) p.seekTo(0); p.play() }
             "pausa" -> p.pause()

@@ -1,5 +1,6 @@
 import { esAudio, idioma, nombreDe, nombreIdioma } from '../logica/nombres';
 import type { Ficha, Pista, Sub, Video } from '../logica/tipos';
+import { sinImagen } from './memoria';
 import { puente } from './puente';
 import { filtrar, type Sonido } from './sonido';
 
@@ -18,6 +19,8 @@ export interface Cine {
   hueco?(h: { arriba: number; abajo: number; derecha: number }): void;
   /** Llenar la pantalla aunque se corte un poco, brillo y volumen: los gestos del móvil */
   llenar?(si: boolean): void;
+  /** De un videoclip, solo el sonido */
+  caratula?(si: boolean): void;
   nivel?(que: 'brillo' | 'volumen', cuanto: number, empieza: boolean): void;
   cerrar(): void;
   readonly t: number; readonly dur: number; readonly parado: boolean; readonly cargando: boolean;
@@ -240,7 +243,7 @@ export class CineMovil implements Cine {
   get dur() { return this.s.dur; }
   get parado() { return this.s.parado; }
   get cargando() { return this.s.cargando; }
-  abrir(v: Video, f: Ficha, desde: number, audio: number) { this.s = { t: desde, dur: f.dur, parado: false, cargando: true }; puente.cine!('abrir', { id: v.id, desde, audio, titulo: nombreDe(v), sonido: esAudio(v) }); }
+  abrir(v: Video, f: Ficha, desde: number, audio: number) { this.s = { t: desde, dur: f.dur, parado: false, cargando: true }; puente.cine!('abrir', { id: v.id, desde, audio, titulo: nombreDe(v), sonido: sinImagen(v) }); }
   play() { puente.cine!('play'); }
   pausa() { puente.cine!('pausa'); }
   ir(t: number) { t = Math.max(0, Math.min(t, (this.dur || Infinity) - .2)); this.s = { ...this.s, t }; this.cuando = performance.now(); puente.cine!('ir', { t }); }
@@ -249,6 +252,7 @@ export class CineMovil implements Cine {
   sonido(m: Sonido) { puente.cine!('sonido', { m }); }
   ganancia(db: number, ya: boolean) { puente.cine!('ganancia', { db, ya }); }
   hueco(h: object) { puente.cine!('hueco', h); }
+  caratula(si: boolean) { puente.cine!('caratula', { si }); }
   llenar(si: boolean) { puente.cine!('llenar', { si }); }
   nivel(que: string, cuanto: number, empieza: boolean) { puente.cine!(que, { cuanto, empieza }); }
   audio(n: number) { puente.cine!('audio', { n }); }

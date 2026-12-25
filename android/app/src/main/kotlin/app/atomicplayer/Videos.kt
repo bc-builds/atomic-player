@@ -83,10 +83,10 @@ class Videos(private val ctx: Context) {
         return JSONObject().put("id", id).put("nombre", nombre).put("bytes", bytes).put("fecha", System.currentTimeMillis()).put("carpeta", "").put("origen", "videos")
     }
 
-    fun foto(id: String): ByteArray {
+    fun foto(id: String, lado: Int = 480): ByteArray {
         val u = uri(id)
-        val b = if (id[0] != 'x') cr.loadThumbnail(u, Size(480, 480), null) else MediaMetadataRetriever().run {
-            try { setDataSource(ctx, u); embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480) } finally { release() }
+        val b = if (id[0] != 'x') cr.loadThumbnail(u, Size(lado, lado), null) else MediaMetadataRetriever().run {
+            try { setDataSource(ctx, u); embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, lado, lado) } finally { release() }
         } ?: throw IOException("sin foto")
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }

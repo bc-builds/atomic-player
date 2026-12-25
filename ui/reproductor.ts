@@ -8,7 +8,7 @@ import { CineTele } from './tele';
 import { CineMovil, CinePc, type Cine, type Oyente } from './cine';
 import { $, boton, crear, opciones } from './dom';
 import { Frases } from './frases';
-import { clave, fuerza, gusto, gustos, intro, lasListas, ponerFuerza, ponerIntro, ponerLista, recordar, recuerdo } from './memoria';
+import { clave, corto, esMusica, fuerza, gusto, gustos, intro, lasListas, ponerClip, ponerFuerza, ponerIntro, ponerLista, recordar, recuerdo, sinImagen, videoclip } from './memoria';
 import { enFila, escuchar } from './oido';
 import { movil, puente, type Modo } from './puente';
 import type { Sonido } from './sonido';
@@ -66,14 +66,14 @@ function asomar() {
 }
 function esconder() {
   const dentro = document.activeElement?.closest('.controles') && document.activeElement.matches(':focus-visible');
-  if (x && motor === local && !esAudio(x.v) && !motor.parado && !frases.abierta && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
+  if (x && motor === local && !sinImagen(x.v) && !motor.parado && !frases.abierta && menu.hidden && $('fin').hidden && !dentro && !arrastrando) cine.classList.add('solo');
 }
 
 // ---- abrir y cerrar ----
 export const viendo = () => x?.v ?? null;
 export async function ver(v: Video, todos: Video[], volver: () => void, lista: Video[] | null = null) {
   cola = { lista, orden: [] };
-  if (esAudio(v)) ordenar(v, todos);
+  if (esMusica(v)) ordenar(v, todos);
   return abrirlo(v, todos, volver);
 }
 async function abrirlo(v: Video, todos: Video[], volver: () => void) {
@@ -100,17 +100,17 @@ async function abrirlo(v: Video, todos: Video[], volver: () => void) {
   if (n !== turno) return;
   const r = recuerdo(v), audio = r?.audio && (movil || r.audio < f.audios.length) ? r.audio : 0;
   x = { v, f, todos, letras: [], letras2: [], sub: '', sub2: '', retraso: r?.retraso ?? 0, escala: r?.escala ?? 1, audio, velocidad: 1, corta: new AbortController(), leidas: new Map() };
-  const desde = r && !r.visto && r.t > 15 && r.t < (f.dur || Infinity) - 5 ? r.t : 0;
+  const desde = r && !r.visto && r.t > 15 && !corto(v, r.dur) && r.t < (f.dur || Infinity) - 5 ? r.t : 0;
   motor.velocidad(1);
   if (motor === local) motor.volumen(gustos.volumen);
   mismoVolumen(x, true);
   motor.abrir(v, f, desde, audio);
   if (desde) decir('Sigues en ' + hora(desde));
   pintarCola();
-  $('mini').hidden = movil && esAudio(v);
   $('punta').querySelector('img')!.hidden = true;
   delMenu('intro').hidden = !claveSerie(v);
-  delMenu('cola').hidden = !esAudio(v);
+  delMenu('cola').hidden = !esMusica(v);
+  pintarClip();
   pintarMas();
   introSaltada = false;
   olvidarPrevias();
@@ -122,20 +122,50 @@ async function abrirlo(v: Video, todos: Video[], volver: () => void) {
   vigilarSubs(n);
   if (!movil) void buscarIntro(x);   // en Android, cuando el motor ya sabe cuánto dura
 }
-/** En los audios, la carátula (o el dibujo del sonido) y el título en grande */
+/** En los audios y en los videoclips sin imagen, la carátula (o el dibujo del sonido) y el título en grande */
 function ponerPortada(v: Video) {
   const e = $('portada'), i = e.querySelector('img')!, n = turno;
-  cine.classList.toggle('sonido', esAudio(v));
-  e.hidden = !esAudio(v) && motor === local;
+  cine.classList.toggle('sonido', sinImagen(v));
+  cine.classList.toggle('clip', videoclip(v));
+  e.hidden = !sinImagen(v) && motor === local;
   i.hidden = true;
   if (e.hidden) return;
   e.querySelector('p')!.textContent = nombreDe(v);
   e.querySelector('.donde')!.textContent = motor === local ? '' : 'Se ve en ' + tele.nombre;
   i.onload = () => { if (n === turno) i.hidden = false; };
-  void puente.miniatura(v.id).then(() => { if (n === turno) i.src = '/foto/' + v.id; }, () => {});
+  const grande = new Image();   // primero la de la biblioteca, que ya está; en cuanto llega la buena, se cambia
+  void puente.miniatura(v.id).then(() => { if (n !== turno) return; i.src = '/foto/' + v.id; grande.src = '/portada/' + v.id; return grande.decode().then(() => { if (n === turno) i.src = grande.src; }); }).catch(() => {});
 }
-/** Una canción se oye entera cada vez; un pódcast o un audiolibro sí sigue donde ibas */
-const corto = (v: Video, dur: number) => esAudio(v) && dur < 900;
+// ---- un videoclip: verlo o quedarse con la carátula. Vale para todos, hasta que lo cambies ----
+function pintarClip() {
+  if (!x) return;
+  $('clip').hidden = !videoclip(x.v);
+  $('clip').textContent = gustos.caratula ? 'Ver videoclip' : 'Carátula';
+  $('mini').hidden = movil && sinImagen(x.v);
+}
+/** Cambia sin parar la canción */
+function verClip() {
+  if (!x) return;
+  ponerPortada(x.v);
+  motor.caratula?.(sinImagen(x.v));
+  pintarClip();
+  olvidarPrevias();
+  asomar();
+}
+$('clip').onclick = () => { gusto({ caratula: !gustos.caratula }); verClip(); };
+/** Has dicho a mano si lo es */
+function serClip(si: boolean) {
+  const y = x!;
+  guardar();
+  ponerClip(y.v, si);
+  if (si) ordenar(y.v, y.todos); else cola = { lista: null, orden: [] };
+  delMenu('cola').hidden = !si;
+  pintarCola();
+  mismoVolumen(y);
+  cerrarMenu();
+  verClip();
+  decir(si ? 'Va con tu música' : 'Ya no va con tu música');
+}
 export function cerrar() {
   turno++;
   guardar();
@@ -395,13 +425,13 @@ async function cuadrarSolo(y: Viendo, id: string) {
 
 // ---- la música: el orden, repetir y el mismo volumen ----
 const delMenu = (l: string) => $('menus').querySelector<HTMLElement>(`[data-menu=${l}]`)!;
-function ordenar(v: Video, todos: Video[]) { const l = cola.lista ?? disco(v, todos); cola.orden = gustos.azar ? barajar(l, v) : l; }
-const proxima = (y: Viendo, cuanto: 1 | -1 = 1) => esAudio(y.v) ? paso(cola.orden, y.v, cuanto, gustos.repetir === 'todo') : cuanto > 0 ? siguiente(y.v, y.todos) : null;
+function ordenar(v: Video, todos: Video[]) { const l = cola.lista ?? disco(v, todos, esMusica); cola.orden = gustos.azar ? barajar(l, v) : l; }
+const proxima = (y: Viendo, cuanto: 1 | -1 = 1) => esMusica(y.v) ? paso(cola.orden, y.v, cuanto, gustos.repetir === 'todo') : cuanto > 0 ? siguiente(y.v, y.todos) : null;
 function anterior() { if (!x) return; const a = motor.t < 4 && proxima(x, -1); if (a) void ir(a); else motor.ir(0); }
-function pintarCola() { if (!x) return; $('otro').hidden = !proxima(x); $('previa').hidden = !esAudio(x.v); }
+function pintarCola() { if (!x) return; $('otro').hidden = !proxima(x); $('previa').hidden = !esMusica(x.v); }
 /** Mide la canción y la sube o la baja. Si es nueva se mide mientras empieza; la siguiente, antes de que toque */
 function mismoVolumen(y: Viendo, ya = false) {
-  const si = esAudio(y.v) && gustos.igual !== false, db = si ? fuerza(y.v) : 0;
+  const si = esMusica(y.v) && gustos.igual !== false, db = si ? fuerza(y.v) : 0;
   motor.ganancia(db ?? 0, ya);
   if (!si) return;
   void (async () => {
@@ -442,8 +472,8 @@ function acabar() {
   const { v } = x, quieto = apagar === 'fin', sig = proxima(x), g = $('fin').lastElementChild!, h = $('fin').querySelector('h2')!;
   if (!corto(v, motor.dur)) recordar(v, { t: motor.dur, dur: motor.dur, visto: true });
   if (quieto) apagar = 0;
-  else if (esAudio(v) && gustos.repetir === 'una') { motor.ir(0); return motor.play(); }
-  else if (sig && esAudio(v)) return void ir(sig);   // la música no espera
+  else if (esMusica(v) && gustos.repetir === 'una') { motor.ir(0); return motor.play(); }
+  else if (sig && esMusica(v)) return void ir(sig);   // la música no espera
   clearInterval(cuenta);
   g.replaceChildren();
   const quitar = () => { clearInterval(cuenta); $('fin').hidden = true; };
@@ -458,7 +488,7 @@ function acabar() {
   } else h.textContent = 'Se acabó';
   if (quieto && sig) g.append(boton('Siguiente', () => { quitar(); void ir(sig); }));
   if (!sig) g.append(boton('Otra vez', () => { quitar(); motor.ir(0); motor.play(); }));
-  if (hay('log') && !v.titulo && !esAudio(v)) g.append(boton('Apuntar en Atomic Log', () => { clearInterval(cuenta); void pasar('log'); }));
+  if (hay('log') && !v.titulo && !esMusica(v)) g.append(boton('Apuntar en Atomic Log', () => { clearInterval(cuenta); void pasar('log'); }));
   g.append(boton('Volver', cerrar));
   $('fin').hidden = false;
   cine.classList.remove('solo');
@@ -540,12 +570,13 @@ function abrirMenu(cual: string) {
     }
     f.append(crear('legend', '', 'Está en tus listas'), g);
     menu.append(g.childElementCount ? f : crear('p', 'pequeno', 'Las listas se hacen en el inicio, en la biblioteca.'));
-  } else if (cual === 'mas') menu.append(opciones('Apagarse solo', 'apagar', [['0', 'No'], ...[15, 30, 45, 60, 90].map(n => [String(n), n + ' min'] as [string, string]), ['fin', 'Al acabar este']], apagar === 'fin' ? 'fin' : typeof apagar === 'number' && apagar ? '' : '0', v => { apagar = v === 'fin' ? v : Number(v) && Date.now() + Number(v) * 60000; pintarMas(); decir(!apagar ? 'No se apaga' : v === 'fin' ? 'Se para al acabar este' : `Se para en ${v} minutos`, true); }), opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))));
+  } else if (cual === 'mas') menu.append(opciones('Apagarse solo', 'apagar', [['0', 'No'], ...[15, 30, 45, 60, 90].map(n => [String(n), n + ' min'] as [string, string]), ['fin', 'Al acabar este']], apagar === 'fin' ? 'fin' : typeof apagar === 'number' && apagar ? '' : '0', v => { apagar = v === 'fin' ? v : Number(v) && Date.now() + Number(v) * 60000; pintarMas(); decir(!apagar ? 'No se apaga' : v === 'fin' ? 'Se para al acabar este' : `Se para en ${v} minutos`, true); }), opciones('Velocidad', 'velocidad', [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(v => [String(v), String(v).replace('.', ',') + '×']), String(y.velocidad), v => velocidad(Number(v))),
+    ...(esAudio(y.v) || y.v.titulo || claveSerie(y.v) ? [] : [opciones('Es un videoclip', 'esclip', [['1', 'Sí'], ['', 'No']], videoclip(y.v) ? '1' : '', v => serClip(!!v))]));
   else {
     menu.append(crear('h3', '', 'Pasárselo a otra app'));
     const g = crear('div', 'grupo');
     const HACE: [AppId, string][] = [['sub', 'Subtitular con Sub'], ['convert', 'Convertir con Convert'], ['send', 'Mandar con Send'], ['log', 'Apuntar en Log'], ['french', 'Abrir French']];
-    g.append(...HACE.filter(([a]) => hay(a) && !(a === 'log' && y.v.titulo) && !(esAudio(y.v) && (a === 'log' || a === 'sub'))).map(([a, t]) => boton(t, () => void pasar(a))));
+    g.append(...HACE.filter(([a]) => hay(a) && !(a === 'log' && y.v.titulo) && !(a === 'log' && esMusica(y.v)) && !(a === 'sub' && esAudio(y.v))).map(([a, t]) => boton(t, () => void pasar(a))));
     if (puente.ensenar) g.append(boton('Ver en su carpeta', () => void puente.ensenar!(y.v.id)));
     if (!g.childElementCount) menu.append(crear('p', '', 'No tienes ninguna instalada que pueda con esto.')); else menu.append(g);
     if (y.v.marcas?.length) {
@@ -612,7 +643,7 @@ async function alaTele(a: Aparato) {
   decir('Se ve en ' + a.nombre, true);
 }
 export function resumenLog(v: Video, l: EnLog[]): string {
-  if (v.titulo || esAudio(v)) return '';
+  if (v.titulo || esMusica(v)) return '';
   const t = leerNombre(v.nombre), tipo = t.episodio === undefined ? 'peli' : 'serie';
   const f = l.find(f => f.tipo === tipo && normal(f.titulo) === normal(t.titulo) && (!f.anio || !t.anio || Math.abs(f.anio - t.anio) <= 1));
   if (!f) return '';
@@ -708,7 +739,7 @@ function asomarPunta(p: number) {
   if (!x || !motor.dur) return;
   if (e.hidden) { e.hidden = false; asomada = performance.now(); }
   e.querySelector('span')!.textContent = m ? `${hora(m.t)} ${m.texto}` : hora(t);
-  if (modo !== 'mini' && !esAudio(x.v)) void pedirPrevia(t);
+  if (modo !== 'mini' && !sinImagen(x.v)) void pedirPrevia(t);
   e.style.left = `clamp(0px, calc(${p * 100}% - ${e.offsetWidth / 2}px), calc(100% - ${e.offsetWidth}px))`;
 }
 barra.oninput = () => { arrastrando = true; asomarPunta(Number(barra.value) / (motor.dur || 1)); pintar(); };
@@ -763,7 +794,7 @@ function gestos(e: HTMLElement) {
     const dx = ev.clientX - de.x, dy = de.y - ev.clientY;
     if (!que) {
       if (Math.hypot(dx, dy) < 18) return;
-      que = Math.abs(dx) > Math.abs(dy) ? 'tiempo' : esAudio(x.v) || de.x > innerWidth / 2 ? 'volumen' : 'brillo';
+      que = Math.abs(dx) > Math.abs(dy) ? 'tiempo' : sinImagen(x.v) || de.x > innerWidth / 2 ? 'volumen' : 'brillo';
       if (que !== 'tiempo') motor.nivel!(que, 0, true);
     }
     if (que === 'tiempo') {   // de lado a lado, minuto y medio
@@ -774,7 +805,7 @@ function gestos(e: HTMLElement) {
   });
   const suelta = (ev: PointerEvent) => {
     if (!dedos.has(ev.pointerId)) return;
-    if (que === 'pellizco' && dedos.size === 2 && !frases.abierta && x && !esAudio(x.v)) {
+    if (que === 'pellizco' && dedos.size === 2 && !frases.abierta && x && !sinImagen(x.v)) {
       const k = entre() / abertura;
       if (k > 1.15 || k < .87) { llena = k > 1; motor.llenar?.(llena); decir(llena ? 'Llena la pantalla' : 'Imagen entera'); }
     }

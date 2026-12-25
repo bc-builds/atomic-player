@@ -110,7 +110,7 @@ test('repetir y al azar', async () => {
   await pulsar('#volver');
 });
 test('una lista: se hace tocando canciones, se cambia y se borra', async () => {
-  await pulsar('#origenes label', 'Audios'); await pulsar('#listas button', 'Nueva lista');
+  await pulsar('#origenes label', 'Canciones'); await pulsar('#listas button', 'Nueva lista');
   await pulsar('#biblioteca .dale', '3 - Media'); await pulsar('#biblioteca .dale', '1 - Fuerte');
   await pulsar('#elijo button', 'Guardar'); assert.match(await p.locator('#aviso').textContent(), /Ponle un nombre/);
   await p.locator('#elijo input').fill('Correr'); await p.evaluate(() => document.querySelector('#elijo').scrollIntoView()); await foto('elijo');

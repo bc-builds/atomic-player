@@ -13,7 +13,7 @@ import { Actualizador, LISTA } from './actualizar';
 import { apps, pasar } from './apps';
 import { Aviso } from './aviso';
 import { buscar, enLog, fichar, idDe, origenDe, subsDe } from './biblioteca';
-import { clave, contar, correr, flujo, flujoTele, fotograma, oido, pararFlujo, pararFlujoTele, pararTodo } from './ffmpeg';
+import { clave, contar, correr, flujo, flujoTele, fotograma, oido, pararFlujo, pararFlujoTele, pararTodo, portada } from './ffmpeg';
 import { buscarTeles, Tele } from './tele';
 
 const UI = join(__dirname, 'ui');
@@ -80,13 +80,20 @@ const buenos = async (l: string[]) => (await Promise.allSettled(l.map(meter))).f
 const fotos = new Map<string, Promise<number>>();
 let haciendo = 0;
 const turnos: (() => void)[] = [];
+/** De qué segundo es la foto de un vídeo */
+const elMomento = (dur: number) => Math.min(dur * .15, 300);
 async function foto(id: string): Promise<number> {
   const f = await firma(id), jpg = enDatos('fotos', f + '.jpg'), dato = enDatos('fotos', f + '.txt');
   if (existsSync(dato)) return Number(await readFile(dato, 'utf8')) || 0;
   while (haciendo >= 2) await new Promise<void>(r => turnos.push(r));
   haciendo++;
   try {
-    const { dur, video } = await mirar(id);
+    const { dur, video, caratula } = await mirar(id);
+    // un videoclip bajado suele traer la suya, que dice más que un momento cualquiera
+    if (video && caratula >= 0) {
+      await correr(['-v', 'error', '-y', '-i', ruta(id), '-map', `0:v:${caratula}`, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
+      if (existsSync(jpg)) { await writeFile(dato, String(dur)); return dur; }
+    }
     if (!video) {   // un audio: su carátula o, si no tiene, el dibujo de su sonido
       await correr(['-v', 'error', '-y', '-i', ruta(id), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
       if (!existsSync(jpg)) await correr(['-v', 'error', '-y', '-t', '600', '-i', ruta(id), '-filter_complex', '[0:a:0]aformat=channel_layouts=mono,showwavespic=s=480x270:colors=white:scale=sqrt[v]', '-map', '[v]', '-frames:v', '1', '-q:v', '5', jpg], 20_000);
@@ -94,7 +101,7 @@ async function foto(id: string): Promise<number> {
       return dur;
     }
     // «-ss» antes que «-i»: salta sin leer el vídeo entero
-    await correr(['-v', 'error', '-y', '-ss', String(Math.min(dur * .15, 300)), '-i', ruta(id), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
+    await correr(['-v', 'error', '-y', '-ss', String(elMomento(dur)), '-i', ruta(id), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', jpg], 20_000);
     await writeFile(dato, String(dur));
     return dur;
   } finally { haciendo--; turnos.shift()?.(); }
@@ -265,10 +272,11 @@ void app.whenReady().then(() => {
   session.defaultSession.setSpellCheckerEnabled(false);   // si no, baja diccionarios de Google
   for (const d of ['fotos', 'subs']) mkdirSync(enDatos(d), { recursive: true });
   protocol.handle('app', async pet => {
-    const u = new URL(pet.url), p = decodeURIComponent(u.pathname), [, que, id] = /^\/(foto|fotograma|video|flujo|oido)\/([0-9a-f]{16})$/.exec(p) ?? [];
+    const u = new URL(pet.url), p = decodeURIComponent(u.pathname), [, que, id] = /^\/(foto|portada|fotograma|video|flujo|oido)\/([0-9a-f]{16})$/.exec(p) ?? [];
     try {
       if (que === 'video') return trozo(ruta(id), pet.headers.get('range'));
       if (que === 'foto') { const f = enDatos('fotos', await firma(id) + '.jpg'); return existsSync(f) ? net.fetch(pathToFileURL(f).href) : new Response(null, { status: 404 }); }
+      if (que === 'portada') { const { video, dur, caratula } = await mirar(id); return new Response(new Uint8Array(await portada(ruta(id), Math.max(0, caratula), video && caratula < 0 ? elMomento(dur) : 0)), { headers: { 'Content-Type': 'image/jpeg' } }); }
       if (que === 'fotograma') return new Response(new Uint8Array(await fotograma(ruta(id), Math.max(0, Number(u.searchParams.get('t')) || 0))), { headers: { 'Content-Type': 'image/jpeg' } });
       if (que === 'oido') {
         const n = (k: string, tope: number) => Math.max(0, Math.min(tope, Number(u.searchParams.get(k)) || 0));

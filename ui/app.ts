@@ -1,7 +1,7 @@
-import { agrupar, capitulo, esAudio, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
+import { agrupar, capitulo, hora, leerNombre, nombreDe, normal, siguiente, type Serie } from '../logica/nombres';
 import { ORIGEN, ORIGENES, type EnLog, type Origen, type Video } from '../logica/tipos';
 import { $, avisar, boton, crear, opciones } from './dom';
-import { aMedias, apuntarLeida, clave, gusto, lasListas, leida, olvidar, ponerLista, recuerdo } from './memoria';
+import { aMedias, apuntarLeida, clave, esMusica, gusto, lasListas, leida, olvidar, ponerLista, recuerdo } from './memoria';
 import { NOVEDADES } from './novedades';
 import { movil, puente, type Novedad } from './puente';
 import { anadirSub, atras as atrasEnCine, decir, resumenLog, ver, viendo } from './reproductor';
@@ -60,7 +60,7 @@ function abrirSerie(clave: string) {
 
 // ---- tus listas de música ----
 let lista = '', elijo: { antes: string; claves: string[] } | null = null;   // la abierta, y la que se está haciendo
-const canciones = (claves: string[]) => { const m = new Map(videos.filter(esAudio).map(v => [clave(v), v])); return claves.flatMap(k => m.get(k) ?? []); };
+const canciones = (claves: string[]) => { const m = new Map(videos.filter(esMusica).map(v => [clave(v), v])); return claves.flatMap(k => m.get(k) ?? []); };
 function abrirLista(nombre: string) { lista = nombre; serie = ''; enseno = DE_UNA; pintar(); $('biblioteca').scrollIntoView({ block: 'start' }); }
 function elegir(antes: string | null) {
   elijo = antes === null ? null : { antes, claves: [...lasListas().find(l => l.nombre === antes)?.claves ?? []] };
@@ -83,8 +83,8 @@ $('elijo').onsubmit = e => {
   abrirLista(nombre);
 };
 function pintarListas(salen: Video[]) {
-  const hay = videos.some(esAudio), l = lasListas().find(l => l.nombre === lista), n = elijo?.claves.length ?? 0, [guardar, todas, cancelar] = $('elijo').querySelectorAll('button');
-  $('listas').hidden = !hay || !!l || !!elijo || !!serie || (filtro !== 'audios' && !lasListas().length && videos.some(v => !esAudio(v)));
+  const hay = videos.some(esMusica), l = lasListas().find(l => l.nombre === lista), n = elijo?.claves.length ?? 0, [guardar, todas, cancelar] = $('elijo').querySelectorAll('button');
+  $('listas').hidden = !hay || !!l || !!elijo || !!serie || (filtro !== 'audios' && !lasListas().length && videos.some(v => !esMusica(v)));
   $('listas').replaceChildren(...lasListas().map(l => boton(`${l.nombre} / ${canciones(l.claves).length}`, () => abrirLista(l.nombre))), boton('Nueva lista', () => elegir('')));
   $('elijo').hidden = !elijo;
   guardar.textContent = `Guardar ${n}`;
@@ -134,19 +134,19 @@ function pintar() {
   $('seguir').lastElementChild!.replaceChildren(...medias.map(v => casilla(v, true)));
 
   const con = ORIGENES.filter(o => videos.some(v => v.origen === o)), busca = normal($<HTMLInputElement>('busca').value);
-  const audios = videos.filter(esAudio).length, mezcla = audios > 0 && audios < videos.length;
+  const audios = videos.filter(esMusica).length, mezcla = audios > 0 && audios < videos.length;
   if (filtro === 'audios' ? !mezcla : filtro !== 'todo' && !con.includes(filtro)) filtro = 'todo';
   if (!lasListas().some(l => l.nombre === lista)) lista = '';
   $('biblioteca').hidden = !videos.length;
-  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...(mezcla ? [['audios', `Audios ${audios}`] as [string, string]] : []), ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = lista = ''; pintar(); });
+  const o = opciones('', 'origen', [['todo', `Todo ${videos.length}`], ...(mezcla ? [['audios', `Canciones ${audios}`] as [string, string]] : []), ...con.map(o => [o, `${ORIGEN[o]} ${videos.filter(v => v.origen === o).length}`] as [string, string])], filtro, v => { filtro = v as Origen; enseno = DE_UNA; serie = lista = ''; pintar(); });
   const teniaFoco = $('origenes').contains(document.activeElement);
   $('origenes').replaceChildren(...o.lastElementChild!.children);
   if (teniaFoco) $('origenes').querySelector<HTMLElement>(':checked')?.focus();
   $('origenes').hidden = (con.length < 2 && !mezcla) || !!elijo || !!lista;
   const suyas = lista ? canciones(lasListas().find(l => l.nombre === lista)!.claves) : null;
-  const van = (suyas ?? videos).filter(v => (elijo ? esAudio(v) : suyas || filtro === 'todo' || (filtro === 'audios' ? esAudio(v) : v.origen === filtro)) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
+  const van = (suyas ?? videos).filter(v => (elijo ? esMusica(v) : suyas || filtro === 'todo' || (filtro === 'audios' ? esMusica(v) : v.origen === filtro)) && (!busca || normal(`${nombreDe(v)} ${v.nombre} ${v.carpeta}`).includes(busca)));
   if (elijo) van.sort((a, b) => a.carpeta.localeCompare(b.carpeta, 'es') || a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
-  else if (filtro === 'todo' && !suyas) van.sort((a, b) => Number(esAudio(a)) - Number(esAudio(b)));   // los vídeos primero: canciones suele haber muchas
+  else if (filtro === 'todo' && !suyas) van.sort((a, b) => Number(esMusica(a)) - Number(esMusica(b)));   // los vídeos primero: canciones suele haber muchas
   const todas = agrupar(van), dentro = todas.find((x): x is Serie => 'videos' in x && x.clave === serie);
   if (!dentro) serie = '';
   pintarListas(van);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agrupar, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
+import { agrupar, esAudio, esClip, hora, idiomaDeSub, leerNombre, nombreDe, siguiente } from '../dist/logica/nombres.mjs';
 import { aVtt, Desempaqueta, empaquetar } from '../dist/logica/tele.mjs';
 import { barajar, disco, paso } from '../dist/logica/cola.mjs';
 import { aLetras, comun, cuadrar, deLetras, encontrar, huella, igualar, PULSO, voz } from '../dist/logica/oido.mjs';
@@ -73,6 +73,21 @@ test('decide si hay que convertir', () => {
 });
 test('la última frase que ha empezado', () => { const l = [{ de: 1, a: 2 }, { de: 3, a: 9 }, { de: 5, a: 6 }]; assert.deepEqual([0, 1, 2.5, 4, 7].map(t => ultima(l, t)), [-1, 0, 0, 1, 2]); });
 test('horas', () => { assert.equal(hora(65), '1:05'); assert.equal(hora(3725.9), '1:02:05'); assert.equal(hora(NaN), '0:00'); });
+
+// ---- los videoclips ----
+test('reconoce un videoclip y le deja el nombre limpio', () => {
+  const v = (nombre, carpeta = 'Atomic Download', origen = 'download') => ({ id: nombre, nombre, bytes: 1, fecha: 1, carpeta, origen });
+  for (const [n, limpio] of [['Artista - Canción (Official Video).mp4', 'Artista - Canción'], ['Artista - Canción [Official Music Video] 1080p.mkv', 'Artista - Canción'], ['Artista - Canción (Videoclip Oficial).mp4', 'Artista - Canción'], ['Artista - Canción (Video Oficial).mp4', 'Artista - Canción'],
+    ['Artista - Canción (Lyric Video).webm', 'Artista - Canción'], ['Artista - Canción (Official HD Video) [abc123].mp4', 'Artista - Canción'], ['Artista - Canción [MV].mp4', 'Artista - Canción'], ['Artista - Canción (Official Visualizer).mp4', 'Artista - Canción']]) { assert.ok(esClip(v(n)), n); assert.equal(nombreDe(v(n)), limpio); }
+  for (const n of ['Peli (2019).mkv', 'La.Serie.S01E02.mkv', 'Peli - Official Trailer.mp4', 'Canción.mp3', 'videollamada.mp4', 'MVP de la final.mp4']) assert.ok(!esClip(v(n)), n);
+  assert.ok(esClip(v('directo.mp4', 'Un disco', 'musica'))); assert.ok(esClip(v('directo.mp4', 'Música')));
+  const l = [v('2 - b (Official Video).mp4', 'D'), v('1 - a.mp3', 'D'), v('peli.mkv', 'D')];
+  assert.deepEqual(disco(l[1], l, x => esClip(x) || esAudio(x)).map(x => x.id), [l[1].id, l[0].id]);
+});
+test('la carátula que trae un vídeo', () => {
+  const x = pic => leerFfmpeg(`Input #0, mov,mp4, from 'x':\n  Duration: 00:01:00.00\n  Stream #0:0: Video: h264 (High), yuv420p, 1920x1080\n  Stream #0:1: Audio: aac, stereo\n  Stream #0:2: Video: mjpeg (Baseline), yuvj420p(pc), ${pic} [SAR 1:1], 90k tbr (attached pic)\n`).caratula;
+  assert.equal(x('1280x720'), 1); assert.equal(x('600x900'), -1);
+});
 
 // ---- la tele ----
 test('los mensajes de la tele van y vuelven, aunque lleguen a trozos', () => {

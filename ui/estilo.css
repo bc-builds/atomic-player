@@ -113,6 +113,11 @@ p { margin: 0 0 14px; }
 #portada img[hidden] { display: none; }
 #portada .donde { font-weight: 400; font-size: 13px; grid-row: 3; }
 #portada p { margin: 0; grid-row: 2; font-weight: 600; font-size: clamp(16px, 2.4vw, 28px); line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+/* la de un videoclip, cuadrada como la de un disco */
+.clip #portada img { aspect-ratio: 1; height: 100%; object-fit: cover; }
+@media (orientation: portrait) { .clip #portada img { width: 100%; height: auto; } }
+.entele #clip { display: none; }
+.sonido #pantalla { visibility: hidden; }
 .sonido #punta img { display: none; }
 .mini #portada { inset: 0 0 86px; padding: 12px; gap: 8px; }
 .mini #portada p { font-size: 13px; }
