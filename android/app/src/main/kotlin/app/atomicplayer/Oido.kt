@@ -21,12 +21,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 
 /** De lo que sea a un canal de 8000 muestras por segundo, puesto en su segundo exacto: si falta un trozo, silencio. No sabe nada de Android, para poder probarlo solo */
 class Pasa8k(private val desde: Double, dura: Double, private val sale: OutputStream) {
     private val tope = (dura * 8000).toLong()
     private var van = 0L   // las que ya han salido
+    private var toca = Double.NEGATIVE_INFINITY   // en qué segundo debería empezar el siguiente trozo
     private var suma = 0.0
     private var n = 0
     private var a = 0.0
@@ -44,7 +46,10 @@ class Pasa8k(private val desde: Double, dura: Double, private val sale: OutputSt
     fun acabar() { sale.write(lleno, 0, hay); hay = 0 }
     /** Un trozo con todos los canales mezclados. «t» es el segundo del vídeo en que empieza */
     fun meter(x: FloatArray, cuantas: Int, hz: Int, t: Double) {
-        val donde = (t - desde) * 8000
+        // los mkv redondean el tiempo al milisegundo: si va seguido manda la cuenta de aquí, que recolocar cada trozo mete saltos
+        if (abs(t - toca) > .04) toca = t
+        val donde = (toca - desde) * 8000
+        toca += cuantas.toDouble() / hz
         if (donde - van > 400) { while (van < donde && !harto) soltar(0.0); suma = 0.0; n = 0 }
         val k = 1 - exp(-2 * PI * 3400 / hz)
         for (i in 0 until cuantas) {
