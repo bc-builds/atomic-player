@@ -77,7 +77,7 @@ bien('sin permiso lo pide, y recién instalada no cuenta novedades');
 adb('shell', `pm grant ${APP} android.permission.${Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33 ? 'READ_MEDIA_VIDEO' : 'READ_EXTERNAL_STORAGE'}`);
 if (Number(adb('shell', 'getprop ro.build.version.sdk')) >= 33) adb('shell', `pm grant ${APP} android.permission.READ_MEDIA_AUDIO`);
 await pulsa('#permiso button');
-await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 6);
+await espera(() => document.querySelectorAll('#biblioteca .casilla').length === 7);
 const origenes = await texto('#origenes');
 assert.match(origenes, /Todo 9/); assert.match(origenes, /Canciones 3/); assert.match(origenes, /Download 1/);
 await hay('#biblioteca .casilla.confoto');
