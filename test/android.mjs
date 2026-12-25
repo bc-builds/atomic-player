@@ -293,6 +293,7 @@ const tv = await chromecast({ puerto: 8009, cambia: u => { const x = new URL(u);
 process.on('uncaughtExceptionMonitor', () => console.log('tele:', JSON.stringify({ ordenes: tv.ordenes, errores: tv.errores, cargas: tv.cargas.map(l => l.media.contentId.split('/').slice(-2).join('/') + ' ' + l.media.contentType) })));
 const enTv = async (f, que) => { let v; for (let i = 0; i < 160; i++) { v = await tv.mira(); if (f(v)) return v; await p.waitForTimeout(250); } assert.fail(`${que}: ${JSON.stringify(v)}`); };
 const pinta = async ([r, g, b], que) => { let c; for (let i = 0; i < 40; i++) { c = await tv.color(); if ([r, g, b].every((x, k) => x ? c[k] > 150 : c[k] < 90)) return; await p.waitForTimeout(250); } assert.fail(`${que}: ${c}`); };
+await p.evaluate(() => [...document.querySelectorAll('#lista button')].find(b => b.textContent === '← Todo').click());
 await casilla('La Serie'); await casilla('T1 E2'); await hasta(.5); await mover(25); await hasta(25.3);
 await pulsa('#tele');
 await espera(() => [...document.querySelectorAll('#menu button')].some(b => b.textContent === 'De mentira'));

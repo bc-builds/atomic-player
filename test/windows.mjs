@@ -74,7 +74,9 @@ try {
   await pulsa(p, '#tele');
   await p.waitForFunction(() => [...document.querySelectorAll('#menu button')].some(b => b.textContent === 'De mentira'));
   await boton(p, 'De mentira');
-  await enTv(v => v.ancho === 320 && v.t > 1, 'el avi');
+  await enTv(v => v.ancho === 320 && v.listo > 2 && v.parado, 'el avi, en pausa como estaba');
+  await pulsa(p, '#dale');
+  await enTv(v => v.t > 1, 'el avi');
   await pulsa(p, '#volver');
   await p.evaluate(() => { const s = document.querySelector('#serie'); if (s.hidden) document.querySelector('.serie .dale').click(); });
   await p.locator('#biblioteca .dale', { hasText: 'T1 E1' }).evaluate(e => e.click());
